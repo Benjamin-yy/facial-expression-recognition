@@ -2,3 +2,4 @@ data/
 models/checkpoint.pt
 __pycache__/
 *.pyc
+prep.log

@@ -1,4 +1,5 @@
-torch>=2.0
+torch>=2.1
+torchvision>=0.16
 numpy
 pandas
 pyarrow
@@ -7,3 +8,5 @@ scikit-learn
 matplotlib
 opencv-python
 huggingface_hub
+onnx
+onnxruntime

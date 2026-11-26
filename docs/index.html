@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>实时面部表情识别 · Facial Expression Recognition</title>
+<meta name="description" content="在浏览器中调用摄像头，实时识别 8 种面部表情。模型在 AffectNet + RAF-DB + FER+ 上训练，完全本地运行，视频不上传。" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header>
+  <h1>实时面部表情识别</h1>
+  <p class="sub">8 类表情 · 浏览器本地推理 · 画面不会上传到任何服务器</p>
+</header>
+
+<main>
+  <section class="stage">
+    <div class="video-wrap" id="videoWrap">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div class="placeholder" id="placeholder">
+        <p>点击下方按钮开启摄像头</p>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="startBtn" class="primary">开启摄像头</button>
+      <button id="switchBtn" disabled>切换前/后摄像头</button>
+      <label class="file-btn">上传图片<input type="file" id="fileInput" accept="image/*" hidden /></label>
+    </div>
+    <p class="status" id="status">正在加载模型…</p>
+  </section>
+
+  <section class="panel">
+    <div class="top-emotion">
+      <span class="emoji" id="topEmoji">🙂</span>
+      <div>
+        <div class="top-label" id="topLabel">—</div>
+        <div class="top-conf" id="topConf">等待检测人脸</div>
+      </div>
+    </div>
+    <ul class="bars" id="bars"></ul>
+    <p class="meta" id="meta"></p>
+  </section>
+</main>
+
+<section class="about">
+  <h2>关于</h2>
+  <p>模型：ImageNet 预训练 MobileNetV3-Small 微调，输入 96×96 人脸，导出为 ONNX，在浏览器中用 ONNX Runtime Web 运行；人脸检测使用 MediaPipe BlazeFace。</p>
+  <p>数据：AffectNet、RAF-DB、FER+ 三个公开数据集合并，约 8 万张图片，统一为 8 类：生气、轻蔑、厌恶、恐惧、开心、平静、悲伤、惊讶。</p>
+  <p id="accLine"></p>
+  <p>代码：<a href="https://github.com/Benjamin-yy/facial-expression-recognition" target="_blank" rel="noopener">github.com/Benjamin-yy/facial-expression-recognition</a></p>
+</section>
+
+<footer>© Benjamin-yy · Facial Expression Recognition</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
