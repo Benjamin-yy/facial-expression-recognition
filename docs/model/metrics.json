@@ -1,0 +1,1 @@
+{"test_acc": 0.7316, "test_count": 12426, "macro_f1": 0.6646, "by_source": {"affectnet": {"acc": 0.654, "n": 5809}, "rafdb": {"acc": 0.794, "n": 3068}, "ferplus": {"acc": 0.8047, "n": 3549}}}
