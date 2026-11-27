@@ -1,4 +1,4 @@
-import { FaceDetector, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+import { FaceDetector, FilesetResolver } from "./vendor/mediapipe/vision_bundle.mjs";
 
 const CLASSES = ["anger", "contempt", "disgust", "fear", "happy", "neutral", "sad", "surprise"];
 const ZH = { anger: "生气", contempt: "轻蔑", disgust: "厌恶", fear: "恐惧", happy: "开心", neutral: "平静", sad: "悲伤", surprise: "惊讶" };
@@ -26,16 +26,16 @@ CLASSES.forEach((c) => {
 
 async function init() {
   try {
-    ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-    ort.env.wasm.numThreads = Math.min(4, navigator.hardwareConcurrency || 2);
+    ort.env.wasm.wasmPaths = new URL("vendor/ort/", location.href).href;
+    ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
     const [vision, sess] = await Promise.all([
-      FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"),
+      FilesetResolver.forVisionTasks(new URL("vendor/mediapipe/wasm", location.href).href),
       ort.InferenceSession.create("model/emotion.onnx", { executionProviders: ["wasm"] }),
     ]);
     session = sess;
     detector = await FaceDetector.createFromOptions(vision, {
       baseOptions: {
-        modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
+        modelAssetPath: "model/blaze_face_short_range.tflite",
         delegate: "GPU",
       },
       runningMode: "IMAGE", minDetectionConfidence: 0.5,

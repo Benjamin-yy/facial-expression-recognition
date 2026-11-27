@@ -53,7 +53,9 @@
 
 <footer>© Benjamin-yy · Facial Expression Recognition</footer>
 
-<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+<link rel="preload" href="vendor/ort/ort-wasm-simd-threaded.wasm" as="fetch" type="application/wasm" crossorigin />
+<link rel="preload" href="model/emotion.onnx" as="fetch" crossorigin />
+<script src="vendor/ort/ort.wasm.min.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
