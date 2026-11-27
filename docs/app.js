@@ -55,7 +55,8 @@ async function init() {
       baseOptions: { modelAssetPath: "model/blaze_face_short_range.tflite", delegate },
       runningMode: "IMAGE", minDetectionConfidence: 0.5,
     });
-    try { detector = await mkDetector("GPU"); } catch (e) { console.warn("GPU 不可用，改用 CPU 人脸检测", e); detector = await mkDetector("CPU"); }
+    const forceCPU = new URLSearchParams(location.search).has("cpu");
+    try { if (forceCPU) throw new Error("cpu"); detector = await mkDetector("GPU"); } catch (e) { console.warn("GPU 不可用，改用 CPU 人脸检测", e); detector = await mkDetector("CPU"); }
     status.textContent = "模型已就绪。开启摄像头或上传一张照片。";
     fetch("model/metrics.json").then(r => r.ok ? r.json() : null).then(m => {
       if (m && m.test_acc) $("accLine").textContent = `测试集准确率：${(m.test_acc * 100).toFixed(1)}%（7 类，共 ${m.test_count} 张去重后的测试图片；宏平均 F1 ${(m.macro_f1 * 100).toFixed(1)}%）。`;
