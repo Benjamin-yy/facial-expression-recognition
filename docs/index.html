@@ -4,13 +4,13 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>实时面部表情识别 · Facial Expression Recognition</title>
-<meta name="description" content="在浏览器中调用摄像头，实时识别 8 种面部表情。模型在 AffectNet + RAF-DB + FER+ 上训练，完全本地运行，视频不上传。" />
+<meta name="description" content="在浏览器中调用摄像头，实时识别 7 种面部表情。模型基于 HSEmotion（AffectNet 预训练），在 AffectNet + RAF-DB + FER+ + ExpW 上微调，完全本地运行，视频不上传。" />
 <link rel="stylesheet" href="style.css" />
 </head>
 <body>
 <header>
   <h1>实时面部表情识别</h1>
-  <p class="sub">8 类表情 · 浏览器本地推理 · 画面不会上传到任何服务器</p>
+  <p class="sub">7 类表情 · 浏览器本地推理 · 画面不会上传到任何服务器</p>
 </header>
 
 <main>
@@ -45,8 +45,8 @@
 
 <section class="about">
   <h2>关于</h2>
-  <p>模型：ImageNet 预训练 MobileNetV3-Small 微调，输入 96×96 人脸，导出为 ONNX，在浏览器中用 ONNX Runtime Web 运行；人脸检测使用 MediaPipe BlazeFace。</p>
-  <p>数据：AffectNet、RAF-DB、FER+ 三个公开数据集合并，约 8 万张图片，统一为 8 类：生气、轻蔑、厌恶、恐惧、开心、平静、悲伤、惊讶。</p>
+  <p>模型：HSEmotion EfficientNet-B0（已在完整 AffectNet 上做表情预训练）微调，输入 224×224 人脸，推理时原图与水平翻转取平均，导出为 ONNX（约 8 MB），在浏览器中用 ONNX Runtime Web 运行；人脸检测使用 MediaPipe BlazeFace。</p>
+  <p>数据：AffectNet、RAF-DB、FER+、ExpW 四个公开数据集合并并去重，去掉“平静”，统一为 7 类：开心、悲伤、生气、恐惧、惊讶、厌恶、轻蔑。训练 45,701 张，验证 5,504 张，测试 9,440 张。</p>
   <p id="accLine"></p>
   <p>代码：<a href="https://github.com/Benjamin-yy/facial-expression-recognition" target="_blank" rel="noopener">github.com/Benjamin-yy/facial-expression-recognition</a></p>
 </section>

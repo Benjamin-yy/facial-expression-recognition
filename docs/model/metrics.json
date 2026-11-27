@@ -1,1 +1,46 @@
-{"test_acc": 0.7316, "test_count": 12426, "macro_f1": 0.6646, "by_source": {"affectnet": {"acc": 0.654, "n": 5809}, "rafdb": {"acc": 0.794, "n": 3068}, "ferplus": {"acc": 0.8047, "n": 3549}}}
+{
+ "test_acc": 0.8245,
+ "test_count": 9440,
+ "macro_f1": 0.7767,
+ "classes": [
+  "happy",
+  "sad",
+  "anger",
+  "fear",
+  "surprise",
+  "disgust",
+  "contempt"
+ ],
+ "per_class": {
+  "happy": 0.9475,
+  "sad": 0.8201,
+  "anger": 0.7483,
+  "fear": 0.6493,
+  "surprise": 0.7773,
+  "disgust": 0.7177,
+  "contempt": 0.8169
+ },
+ "by_source": {
+  "affectnet": {
+   "acc": 0.7769,
+   "n": 4689
+  },
+  "rafdb": {
+   "acc": 0.9083,
+   "n": 2388
+  },
+  "ferplus": {
+   "acc": 0.8942,
+   "n": 1995
+  },
+  "expw": {
+   "acc": 0.5082,
+   "n": 368
+  }
+ },
+ "old_model_same_test": {
+  "acc": 0.7325,
+  "macro_f1": 0.6609
+ },
+ "model": "HSEmotion EfficientNet-B0 (enet_b0_8_va_mtl) fine-tuned, 224x224, flip TTA"
+}

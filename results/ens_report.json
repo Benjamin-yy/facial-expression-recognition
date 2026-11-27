@@ -1,0 +1,224 @@
+{
+ "val": {
+  "b0_u2": {
+   "acc": 0.8294,
+   "macro_f1": 0.7737,
+   "n": 5257,
+   "per_class": {
+    "happy": 0.943,
+    "sad": 0.8561,
+    "anger": 0.7537,
+    "fear": 0.6,
+    "surprise": 0.77,
+    "disgust": 0.6886,
+    "contempt": 0.8652
+   },
+   "by_source": {
+    "affectnet": {
+     "acc": 0.7771,
+     "n": 1889
+    },
+    "rafdb": {
+     "acc": 0.9026,
+     "n": 975
+    },
+    "ferplus": {
+     "acc": 0.8962,
+     "n": 2024
+    },
+    "expw": {
+     "acc": 0.5366,
+     "n": 369
+    }
+   }
+  },
+  "b0_u2+flipTTA": {
+   "acc": 0.8336,
+   "macro_f1": 0.7772,
+   "n": 5257,
+   "per_class": {
+    "happy": 0.949,
+    "sad": 0.8615,
+    "anger": 0.7581,
+    "fear": 0.5925,
+    "surprise": 0.7771,
+    "disgust": 0.6771,
+    "contempt": 0.8826
+   },
+   "by_source": {
+    "affectnet": {
+     "acc": 0.7798,
+     "n": 1889
+    },
+    "rafdb": {
+     "acc": 0.9046,
+     "n": 975
+    },
+    "ferplus": {
+     "acc": 0.9032,
+     "n": 2024
+    },
+    "expw": {
+     "acc": 0.5393,
+     "n": 369
+    }
+   }
+  }
+ },
+ "test": {
+  "b0_u2": {
+   "acc": 0.8263,
+   "macro_f1": 0.7808,
+   "n": 9440,
+   "per_class": {
+    "happy": 0.9469,
+    "sad": 0.8136,
+    "anger": 0.7439,
+    "fear": 0.6679,
+    "surprise": 0.7826,
+    "disgust": 0.7149,
+    "contempt": 0.8398
+   },
+   "by_source": {
+    "affectnet": {
+     "acc": 0.7846,
+     "n": 4689
+    },
+    "rafdb": {
+     "acc": 0.9037,
+     "n": 2388
+    },
+    "ferplus": {
+     "acc": 0.8912,
+     "n": 1995
+    },
+    "expw": {
+     "acc": 0.5027,
+     "n": 368
+    }
+   }
+  },
+  "b0_u2+flipTTA": {
+   "acc": 0.8245,
+   "macro_f1": 0.7767,
+   "n": 9440,
+   "per_class": {
+    "happy": 0.9475,
+    "sad": 0.8201,
+    "anger": 0.7483,
+    "fear": 0.6493,
+    "surprise": 0.7773,
+    "disgust": 0.7177,
+    "contempt": 0.8169
+   },
+   "by_source": {
+    "affectnet": {
+     "acc": 0.7769,
+     "n": 4689
+    },
+    "rafdb": {
+     "acc": 0.9083,
+     "n": 2388
+    },
+    "ferplus": {
+     "acc": 0.8942,
+     "n": 1995
+    },
+    "expw": {
+     "acc": 0.5082,
+     "n": 368
+    }
+   }
+  },
+  "old_model": {
+   "acc": 0.7325,
+   "macro_f1": 0.6609,
+   "n": 9440,
+   "per_class": {
+    "happy": 0.9215,
+    "sad": 0.6742,
+    "anger": 0.6189,
+    "fear": 0.5908,
+    "surprise": 0.6782,
+    "disgust": 0.5021,
+    "contempt": 0.7113
+   },
+   "by_source": {
+    "affectnet": {
+     "acc": 0.6409,
+     "n": 4689
+    },
+    "rafdb": {
+     "acc": 0.8497,
+     "n": 2388
+    },
+    "ferplus": {
+     "acc": 0.8627,
+     "n": 1995
+    },
+    "expw": {
+     "acc": 0.4348,
+     "n": 368
+    }
+   }
+  }
+ },
+ "selected_by_val": "b0_u2+flipTTA",
+ "selected_report": {
+  "happy": {
+   "precision": 0.9719504240052185,
+   "recall": 0.9475357710651828,
+   "f1-score": 0.9595878280470134,
+   "support": 3145.0
+  },
+  "sad": {
+   "precision": 0.8030207677784771,
+   "recall": 0.8200514138817481,
+   "f1-score": 0.8114467408585055,
+   "support": 1556.0
+  },
+  "anger": {
+   "precision": 0.7449956483899043,
+   "recall": 0.7482517482517482,
+   "f1-score": 0.7466201482773659,
+   "support": 1144.0
+  },
+  "fear": {
+   "precision": 0.660759493670886,
+   "recall": 0.6492537313432836,
+   "f1-score": 0.6549560853199499,
+   "support": 804.0
+  },
+  "surprise": {
+   "precision": 0.8152022315202232,
+   "recall": 0.7772606382978723,
+   "f1-score": 0.7957794417971409,
+   "support": 1504.0
+  },
+  "disgust": {
+   "precision": 0.6354679802955665,
+   "recall": 0.717663421418637,
+   "f1-score": 0.674069235793599,
+   "support": 719.0
+  },
+  "contempt": {
+   "precision": 0.7733333333333333,
+   "recall": 0.8169014084507042,
+   "f1-score": 0.7945205479452054,
+   "support": 568.0
+  },
+  "accuracy": 0.8244703389830509,
+  "macro avg": {
+   "precision": 0.7721042684276584,
+   "recall": 0.7824168761013109,
+   "f1-score": 0.7767114325769685,
+   "support": 9440.0
+  },
+  "weighted avg": {
+   "precision": 0.8275454470552359,
+   "recall": 0.8244703389830509,
+   "f1-score": 0.8256386358518658,
+   "support": 9440.0
+  }
+ }
+}

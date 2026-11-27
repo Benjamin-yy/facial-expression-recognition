@@ -1,0 +1,24 @@
+{
+ "models": [
+  [
+   "b0_u2",
+   1.0
+  ]
+ ],
+ "input_sizes": [
+  224
+ ],
+ "onnx_vs_torch_max_abs_diff": 2.2351741790771484e-07,
+ "onnx_vs_cached_pipeline_max_abs_diff_16_real_imgs": 4.988908767700195e-05,
+ "argmax_agree": 1.0,
+ "size_mb": 16.12,
+ "classes": [
+  "happy",
+  "sad",
+  "anger",
+  "fear",
+  "surprise",
+  "disgust",
+  "contempt"
+ ]
+}

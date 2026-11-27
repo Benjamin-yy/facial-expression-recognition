@@ -1,0 +1,16 @@
+{
+ "enet_b0_8_best_vgaf": {
+  "extract_sec": 113,
+  "zero_shot_acc7": 0.6767,
+  "linear_probe_acc": 0.7347
+ },
+ "enet_b0_8_va_mtl": {
+  "extract_sec": 118,
+  "zero_shot_acc7": 0.6947,
+  "linear_probe_acc": 0.75
+ },
+ "imagenet": {
+  "extract_sec": 101,
+  "linear_probe_acc": 0.4647
+ }
+}

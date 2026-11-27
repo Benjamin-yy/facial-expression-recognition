@@ -1,16 +1,18 @@
 import { FaceDetector, FilesetResolver } from "./vendor/mediapipe/vision_bundle.mjs";
 
-const CLASSES = ["anger", "contempt", "disgust", "fear", "happy", "neutral", "sad", "surprise"];
-const ZH = { anger: "生气", contempt: "轻蔑", disgust: "厌恶", fear: "恐惧", happy: "开心", neutral: "平静", sad: "悲伤", surprise: "惊讶" };
-const EMOJI = { anger: "😠", contempt: "😏", disgust: "🤢", fear: "😨", happy: "😄", neutral: "😐", sad: "😢", surprise: "😲" };
-const SIZE = 96, MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
+const CLASSES = ["happy", "sad", "anger", "fear", "surprise", "disgust", "contempt"];   // 与模型输出顺序一致（7 类）
+const ZH = { happy: "开心", sad: "悲伤", anger: "生气", fear: "恐惧", surprise: "惊讶", disgust: "厌恶", contempt: "轻蔑" };
+const EMOJI = { happy: "😄", sad: "😢", anger: "😠", fear: "😨", surprise: "😲", disgust: "🤢", contempt: "😏" };
+const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
+// 模型输入（名称与尺寸），由 model/config.json 覆盖；水平翻转 TTA 与集成已经做在 ONNX 图里，输出直接是 7 类概率
+let INPUTS = [{ name: "input_224", size: 224 }];
 const CROP_SCALE = 1.15;   // 人脸框放大比例，和训练数据的裁剪方式对齐
 const SMOOTH = 0.6;        // 概率指数平滑，减少抖动
 
 const $ = (id) => document.getElementById(id);
 const video = $("video"), overlay = $("overlay"), ctx = overlay.getContext("2d");
 const status = $("status"), wrap = $("videoWrap");
-const crop = document.createElement("canvas"); crop.width = crop.height = SIZE;
+const crop = document.createElement("canvas");
 const cctx = crop.getContext("2d", { willReadFrequently: true });
 
 let detector, session, stream, facing = "user", running = false, smoothed = null, busy = false;
@@ -28,6 +30,8 @@ async function init() {
   try {
     ort.env.wasm.wasmPaths = new URL("vendor/ort/", location.href).href;
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
+    const cfg = await fetch("model/config.json").then(r => r.ok ? r.json() : null).catch(() => null);
+    if (cfg && cfg.inputs) INPUTS = cfg.inputs;
     const [vision, sess] = await Promise.all([
       FilesetResolver.forVisionTasks(new URL("vendor/mediapipe/wasm", location.href).href),
       ort.InferenceSession.create("model/emotion.onnx", { executionProviders: ["wasm"] }),
@@ -42,7 +46,7 @@ async function init() {
     });
     status.textContent = "模型已就绪。开启摄像头或上传一张照片。";
     fetch("model/metrics.json").then(r => r.ok ? r.json() : null).then(m => {
-      if (m && m.test_acc) $("accLine").textContent = `测试集准确率：${(m.test_acc * 100).toFixed(1)}%（8 类，共 ${m.test_count} 张测试图片）。`;
+      if (m && m.test_acc) $("accLine").textContent = `测试集准确率：${(m.test_acc * 100).toFixed(1)}%（7 类，共 ${m.test_count} 张去重后的测试图片；宏平均 F1 ${(m.macro_f1 * 100).toFixed(1)}%）。`;
     }).catch(() => {});
   } catch (e) {
     console.error(e); status.textContent = "模型加载失败：" + e.message;
@@ -75,22 +79,20 @@ function stopCamera() {
 function softmax(a) { const m = Math.max(...a); const e = a.map((v) => Math.exp(v - m)); const s = e.reduce((x, y) => x + y, 0); return e.map((v) => v / s); }
 
 async function classify(source, box) {
-  // 正方形裁剪 + 放大
+  // 正方形裁剪 + 放大，按每个子模型的输入尺寸各裁一次
   const cx = box.originX + box.width / 2, cy = box.originY + box.height / 2;
   const side = Math.max(box.width, box.height) * CROP_SCALE;
-  cctx.drawImage(source, cx - side / 2, cy - side / 2, side, side, 0, 0, SIZE, SIZE);
-  const px = cctx.getImageData(0, 0, SIZE, SIZE).data;
-  const n = SIZE * SIZE, data = new Float32Array(2 * 3 * n);   // batch 2: 原图 + 水平翻转 (TTA)
-  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
-    const i = (y * SIZE + x) * 4, j = y * SIZE + x, jf = y * SIZE + (SIZE - 1 - x);
-    for (let c = 0; c < 3; c++) {
-      const v = (px[i + c] / 255 - MEAN[c]) / STD[c];
-      data[c * n + j] = v; data[3 * n + c * n + jf] = v;
-    }
+  const feeds = {};
+  for (const { name, size } of INPUTS) {
+    crop.width = crop.height = size;
+    cctx.drawImage(source, cx - side / 2, cy - side / 2, side, side, 0, 0, size, size);
+    const px = cctx.getImageData(0, 0, size, size).data;
+    const n = size * size, data = new Float32Array(3 * n);
+    for (let j = 0; j < n; j++) for (let c = 0; c < 3; c++) data[c * n + j] = (px[j * 4 + c] / 255 - MEAN[c]) / STD[c];
+    feeds[name] = new ort.Tensor("float32", data, [1, 3, size, size]);
   }
-  const out = await session.run({ input: new ort.Tensor("float32", data, [2, 3, SIZE, SIZE]) });
-  const l = out.logits.data, p1 = softmax(Array.from(l.slice(0, 8))), p2 = softmax(Array.from(l.slice(8, 16)));
-  return p1.map((v, k) => (v + p2[k]) / 2);
+  const out = await session.run(feeds);   // 图内：原图 + 翻转平均，多模型加权平均
+  return Array.from(out.probs.data.slice(0, CLASSES.length));
 }
 
 function render(probs) {

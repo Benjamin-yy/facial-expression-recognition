@@ -1,0 +1,18 @@
+{
+ "inputs": [
+  {
+   "name": "input_224",
+   "size": 224
+  }
+ ],
+ "output": "probs",
+ "classes": [
+  "happy",
+  "sad",
+  "anger",
+  "fear",
+  "surprise",
+  "disgust",
+  "contempt"
+ ]
+}
