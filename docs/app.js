@@ -154,7 +154,7 @@ async function loop() {
         drawBox(null, null, W, H); $("topConf").textContent = "未检测到人脸";
       }
       const now = performance.now(); fps = 0.9 * fps + 0.1 * (1000 / (now - lastT)); lastT = now;
-      $("meta").textContent = `${fps.toFixed(0)} FPS · ${det.length} 张人脸`;
+      $("meta").textContent = `${fps.toFixed(0)} FPS · ${det.length} 张人脸 · ${ort.env.wasm.numThreads} 线程`;
     } catch (e) { console.error(e); }
     busy = false;
   }
