@@ -26,24 +26,36 @@ CLASSES.forEach((c) => {
   bars.appendChild(li);
 });
 
+async function fetchWithProgress(url, onp) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(url + " " + r.status);
+  const total = +r.headers.get("content-length") || 0;
+  if (!r.body || !r.body.getReader) return new Uint8Array(await r.arrayBuffer());
+  const rd = r.body.getReader(), parts = []; let n = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; onp(n, total); }
+  const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+
 async function init() {
   try {
     ort.env.wasm.wasmPaths = new URL("vendor/ort/", location.href).href;
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
     const cfg = await fetch("model/config.json").then(r => r.ok ? r.json() : null).catch(() => null);
     if (cfg && cfg.inputs) INPUTS = cfg.inputs;
-    const [vision, sess] = await Promise.all([
-      FilesetResolver.forVisionTasks(new URL("vendor/mediapipe/wasm", location.href).href),
-      ort.InferenceSession.create("model/emotion.onnx", { executionProviders: ["wasm"] }),
-    ]);
-    session = sess;
-    detector = await FaceDetector.createFromOptions(vision, {
-      baseOptions: {
-        modelAssetPath: "model/blaze_face_short_range.tflite",
-        delegate: "GPU",
-      },
+    const show = (t) => { status.textContent = t; };
+    show("正在下载表情模型…");
+    const modelBuf = fetchWithProgress("model/emotion.onnx", (r, t) => {
+      show(`正在下载表情模型… ${(r / 1048576).toFixed(1)}${t && r <= t ? " / " + (t / 1048576).toFixed(1) : ""} MB`);
+    });
+    const vision = FilesetResolver.forVisionTasks(new URL("vendor/mediapipe/wasm", location.href).href);
+    session = await ort.InferenceSession.create(await modelBuf, { executionProviders: ["wasm"] });
+    show("正在加载人脸检测…");
+    const mkDetector = async (delegate) => FaceDetector.createFromOptions(await vision, {
+      baseOptions: { modelAssetPath: "model/blaze_face_short_range.tflite", delegate },
       runningMode: "IMAGE", minDetectionConfidence: 0.5,
     });
+    try { detector = await mkDetector("GPU"); } catch (e) { console.warn("GPU 不可用，改用 CPU 人脸检测", e); detector = await mkDetector("CPU"); }
     status.textContent = "模型已就绪。开启摄像头或上传一张照片。";
     fetch("model/metrics.json").then(r => r.ok ? r.json() : null).then(m => {
       if (m && m.test_acc) $("accLine").textContent = `测试集准确率：${(m.test_acc * 100).toFixed(1)}%（7 类，共 ${m.test_count} 张去重后的测试图片；宏平均 F1 ${(m.macro_f1 * 100).toFixed(1)}%）。`;
