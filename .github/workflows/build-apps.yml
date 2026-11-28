@@ -51,6 +51,7 @@ jobs:
           --add-data "assets;assets"
           --exclude-module matplotlib --exclude-module scipy --exclude-module pandas
           --exclude-module IPython --exclude-module pytest --exclude-module setuptools
+          --exclude-module ssl --exclude-module _ssl --exclude-module PIL._avif --exclude-module PIL.AvifImagePlugin
           fer_app.py
       - name: Add model, trim, self-test
         shell: bash
@@ -73,6 +74,7 @@ jobs:
           cat selftest.txt
           grep -q "SELFTEST OK" selftest.txt
           du -sh "$D" "$D/_internal" "$D/model"
+          find "$D" -type f -size +2M -exec du -h {} + | sort -rh
       - name: Zip
         shell: pwsh
         working-directory: apps/windows/dist

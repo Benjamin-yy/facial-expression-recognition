@@ -32,3 +32,8 @@ button:disabled { opacity: .45; cursor: default; }
 .about h2 { margin: 0 0 6px; font-size: 18px; color: var(--fg); }
 .about a { color: var(--accent); }
 footer { text-align:center; color: var(--muted); font-size: 12px; padding: 10px 0 28px; }
+
+.downloads { margin: 12px 0 0; font-size: 14px; color: var(--muted); display:flex; flex-wrap:wrap; gap:8px; justify-content:center; align-items:center; }
+.dl-btn { display:inline-block; padding: 7px 14px; border-radius: 10px; background: var(--accent); color:#fff; text-decoration:none; font-weight:600; }
+.dl-btn:hover { filter: brightness(1.1); }
+.dl-more { color: var(--muted); }

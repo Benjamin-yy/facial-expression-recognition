@@ -2,6 +2,18 @@
 
 在线体验：https://benjamin-yy.github.io/facial-expression-recognition/ （电脑或手机浏览器打开，允许摄像头即可；也可上传图片）
 
+## 本地应用下载（比网页更快）
+| 平台 | 下载 | 说明 |
+|---|---|---|
+| Windows 10/11（64 位） | [FER-Windows-x64.zip](https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v1.0/FER-Windows-x64.zip) | 解压后双击 `FER-Desktop.exe`；支持摄像头实时识别和上传图片；有独显/核显时自动用 DirectML 加速 |
+| Android 7.0+ | [FER-Android.apk](https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v1.0/FER-Android.apk) | 允许“安装未知来源应用”后安装；前/后摄像头切换，也可选择相册照片 |
+
+全部版本见 [Releases](https://github.com/Benjamin-yy/facial-expression-recognition/releases/tag/v1.0)。识别都在本机完成，画面不上传。
+
+- Windows 版：Python + Tkinter 界面，OpenCV YuNet 人脸检测，ONNX Runtime（DirectML，失败自动回退 CPU）推理；代码在 `apps/windows/`。
+- Android 版：Kotlin + CameraX，ML Kit 人脸检测（模型内置，不依赖 Google Play 服务），ONNX Runtime Android（CPU）推理；代码在 `apps/android/`。
+- 换模型：替换 `docs/model/emotion.onnx` 和 `docs/model/config.json`（或放到 `apps/model/`），然后在 Actions 里运行 “Build apps (Windows + Android)”（可填写新的版本号；模型太大不便放仓库时可填 `model_url`/`config_url`）。两端都从 `config.json` 读取输入名、输入尺寸和类别，不用改代码。Windows 版也可以直接替换解压目录里 `model/` 下的两个文件。
+
 ## 表情类别
 开心 happy · 悲伤 sad · 生气 anger · 恐惧 fear · 惊讶 surprise · 厌恶 disgust · 轻蔑 contempt
 
