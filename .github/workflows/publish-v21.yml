@@ -16,12 +16,12 @@ jobs:
     timeout-minutes: 15
     env:
       GH_TOKEN: ${{ github.token }}
-      VERIFIED_RUN: '46137225407'
-      VERIFIED_SHA: '8e129b6ff6ee50a1a6f7e535766bcbbd213510ba'
+      VERIFIED_RUN: '46138098791'
+      VERIFIED_SHA: '843bad6647edc20723ff72e07efe89d6052488cc'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '8e129b6ff6ee50a1a6f7e535766bcbbd213510ba'
+          ref: '843bad6647edc20723ff72e07efe89d6052488cc'
       - name: Confirm application builds and model checks passed
         run: |
           test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN --jq .head_sha)" = "$VERIFIED_SHA"
@@ -30,19 +30,19 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: '46137225407'
+          run-id: '46138098791'
           name: v21-windows
           path: out
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: '46137225407'
+          run-id: '46138098791'
           name: v21-android
           path: out
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: '46137225407'
+          run-id: '46138098791'
           name: v21-models
           path: release-models
       - uses: actions/setup-python@v5
