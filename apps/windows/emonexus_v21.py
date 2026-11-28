@@ -78,6 +78,7 @@ class App(legacy.App):
         self.btn_switch=self._button(actions,"切换镜头",self.switch_camera); self.btn_switch.pack(side="left",padx=6); self.btn_switch.config(state="disabled")
         self._button(actions,"选择照片",self.open_image).pack(side="left",padx=6)
         self._button(actions,"截图保存",self.save_snapshot).pack(side="left",padx=6)
+        self._button(actions,"分析报告",self.open_report).pack(side="left",padx=6)
         timeline_card=tk.Frame(left,bg=CARD,padx=18,pady=12); timeline_card.grid(row=2,column=0,sticky="ew")
         tk.Label(timeline_card,text="Emotion Timeline  ·  实时情绪时间轴",bg=CARD,fg=INK,font=("Microsoft YaHei UI",12,"bold")).pack(anchor="w")
         self.timeline=tk.Canvas(timeline_card,height=110,bg=CARD,highlightthickness=0); self.timeline.pack(fill="x")
