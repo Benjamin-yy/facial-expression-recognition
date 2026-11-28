@@ -58,6 +58,9 @@ jobs:
           python -m compileall -q apps/windows apps/v21
           python apps/v21/test_session.py
           python apps/windows/emonexus_v21.py --selftest source-selftest.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Source self-test failed' }
+          python apps/windows/emonexus_v21.py --ui-smoke ui-validation
+          if ($LASTEXITCODE -ne 0) { throw 'UI self-test failed' }
           Get-Content -Encoding UTF8 source-selftest.txt
       - name: Build portable Windows application
         working-directory: apps/windows
@@ -85,6 +88,7 @@ jobs:
             EmoNexus-v2.1-Windows-x64.zip
             source-selftest.txt
             packaged-selftest.txt
+            ui-validation/
 
   android:
     needs: models

@@ -40,7 +40,7 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
             }
             prev = p
         }
-        if (n > 0) for (i in 0..6) { means[i] /= n; counts[i] /= n }
+        if (n > 0) for (i in 0..6) { means[i] = means[i] / n.toFloat(); counts[i] = counts[i] / n.toFloat() }
         return Summary(n, samples.lastOrNull()?.t ?: 0f, means, counts, if (n > 0) confidence / n else 0f,
             switches, if (pairs > 0) 1f - delta / pairs else null)
     }

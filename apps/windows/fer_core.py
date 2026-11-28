@@ -74,7 +74,17 @@ class EmotionModel:
 
     # 正方形裁剪：中心 = 人脸框中心，边长 = max(w,h) * crop_scale，越界部分补黑（与网页 canvas 行为一致）
     def _crop(self, rgb, box, size):
-        x, y, w, h = box
+        if self.cfg.get("align", False) and len(box) > 5:
+            points = np.asarray(box[5], np.float32).reshape(5, 2)
+            # YuNet: two eyes, nose, two mouth corners. Sort pairs in image coordinates.
+            points[:2] = points[:2][np.argsort(points[:2, 0])]
+            points[3:] = points[3:][np.argsort(points[3:, 0])]
+            target = np.array([[38.2946,51.6963],[73.5318,51.5014],[56.0252,71.7366],
+                               [41.5493,92.3655],[70.7299,92.2041]],np.float32) * (size/112.0)
+            transform, _ = cv2.estimateAffinePartial2D(points, target, method=cv2.LMEDS)
+            if transform is not None and np.isfinite(transform).all():
+                return cv2.warpAffine(rgb, transform, (size,size), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        x, y, w, h = box[:4]
         cx, cy = x + w / 2.0, y + h / 2.0
         side = max(w, h) * self.crop_scale
         x0, y0 = int(round(cx - side / 2)), int(round(cy - side / 2))
@@ -104,9 +114,14 @@ class EmotionModel:
             self.sess = ort.InferenceSession(self.path, so, providers=["CPUExecutionProvider"])
             self.provider = "CPUExecutionProvider"
             p = self.sess.run([self.output], feeds)[0][0]
-        p = np.asarray(p[:len(self.classes)], np.float64)
+        p = np.asarray(p, np.float64)
+        if p.shape != (len(self.classes),) or not np.isfinite(p).all():
+            raise ValueError("Model class count or output values do not match config.json")
         if self.apply_softmax:
             p = np.exp(p - p.max()); p /= p.sum()
+        if np.any(p < 0) or p.sum() <= 0:
+            raise ValueError("Model must return probabilities; set apply_softmax for logits")
+        p /= p.sum()
         return p
 
     def close(self):
@@ -132,7 +147,7 @@ class FaceDetector:
         if faces is not None:
             for f in faces:
                 x, y, w, h = (float(v) / k for v in f[:4])
-                res.append((x, y, w, h, float(f[-1])))
+                res.append((x, y, w, h, float(f[-1]), (f[4:14].reshape(5,2) / k).tolist()))
         res.sort(key=lambda r: r[2] * r[3], reverse=True)
         return res
 

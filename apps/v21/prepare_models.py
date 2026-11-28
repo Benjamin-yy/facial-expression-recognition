@@ -63,7 +63,7 @@ def prepare_ddam():
     onnx.checker.check_model(onnx.load(path))
     cfg = dict(name="DDAMFN++ AffectNet-7", preset="balanced", inputs=[dict(name="input", size=112)], output="probs",
                classes=CLASSES, classes_zh=ZH, mean=[.485,.456,.406], std=[.229,.224,.225], crop_scale=1.0,
-               apply_softmax=False, model_file="emotion.onnx", version="2.1", source=url,
+               apply_softmax=False, align=True, model_file="emotion.onnx", version="2.1", source=url,
                upstream_commit=DDAM_COMMIT, upstream_blob_sha=blob, sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                mapping_note="Native seven-class author checkpoint. Reorder logits [6,5,4,1,2,3,0], then softmax. No training.",
                author_reported_affectnet7_accuracy=.671, benchmark_note="Author checkpoint metric, not this app or v2.0 test metric.")
@@ -108,7 +108,7 @@ def prepare(key, spec):
     inp = model.graph.input[0].name
     cfg = dict(name=name, preset=key, inputs=[dict(name=inp, size=size)], output="probs",
                classes=CLASSES, classes_zh=ZH, mean=mean, std=std, crop_scale=1.0,
-               apply_softmax=False, model_file="emotion.onnx", version="2.1",
+               apply_softmax=False, align=True, model_file="emotion.onnx", version="2.1",
                source=url, upstream_commit=UPSTREAM, upstream_blob_sha=blob,
                sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                mapping_note="Select seven logits, omit contempt and VA, then softmax. No retraining.")

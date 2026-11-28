@@ -267,8 +267,31 @@ def selftest(out):
     Path(out).write_text("\n".join(lines),encoding="utf-8")
     return 0 if lines[-1]=="SELFTEST OK" else 1
 
+def ui_smoke(folder):
+    """Exercise actual Tk widgets and export paths using clearly marked synthetic data."""
+    from PIL import ImageGrab
+    folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
+    root=tk.Tk();app=App(root);root.update()
+    app.session=EmotionSession("test","界面自检 · 合成数据")
+    sample=Image.new("RGB",(640,480),"#e6e7f1")
+    ImageDraw.Draw(sample).text((70,200),"UI TEST / SYNTHETIC DATA",font=legacy.load_font(24),fill=INK)
+    app.show_image(sample)
+    for i in range(20):
+        p=np.array([.04,.03,.03,.70,.04,.08,.08]) if i<12 else np.array([.04,.03,.03,.10,.04,.08,.68])
+        app.session.add(p,i*.5,True)
+    app.update_bars(np.array([.04,.03,.03,.70,.04,.08,.08]));root.update()
+    assert app.top_label.cget("text")=="开心"
+    app.tabs.select(1);root.update()
+    app.make_result_image().save(folder/"synthetic-portrait.png")
+    (folder/"synthetic-report.html").write_text(app.session.html_report(),encoding="utf-8")
+    (folder/"synthetic-data.json").write_text(json.dumps(app.session.payload(),ensure_ascii=False),encoding="utf-8")
+    ImageGrab.grab(bbox=(root.winfo_rootx(),root.winfo_rooty(),root.winfo_rootx()+root.winfo_width(),root.winfo_rooty()+root.winfo_height())).save(folder/"windows-ui.png")
+    app.session=None;root.destroy()
+    print("UI SMOKE OK")
+
 if __name__=="__main__":
     if len(sys.argv)>=3 and sys.argv[1]=="--selftest":sys.exit(selftest(sys.argv[2]))
+    if len(sys.argv)>=3 and sys.argv[1]=="--ui-smoke":ui_smoke(sys.argv[2]);sys.exit(0)
     root=tk.Tk()
     try:root.iconbitmap(default=legacy.res_path("assets","icon.ico"))
     except Exception:pass

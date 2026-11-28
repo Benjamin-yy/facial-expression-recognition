@@ -373,6 +373,7 @@ class MainActivity : AppCompatActivity() {
             detector = FaceDetection.getClient(
                 FaceDetectorOptions.Builder()
                     .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                    .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
                     .setMinFaceSize(0.1f)
                     .build()
             )
@@ -502,7 +503,7 @@ class MainActivity : AppCompatActivity() {
             val face = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
             var top = -1
             if (face != null) {        // 只有检测到人脸才跑表情模型
-                val p = cls.predict(bmp, RectF(face.boundingBox))
+                val p = cls.predict(bmp, RectF(face.boundingBox), face.allLandmarks)
                 val s = smoothed
                 smoothed = if (s == null || s.size != p.size) p else FloatArray(p.size) { SMOOTH * s[it] + (1 - SMOOTH) * p[it] }
                 val sp = smoothed!!
@@ -551,7 +552,7 @@ class MainActivity : AppCompatActivity() {
                 var probs: FloatArray? = null
                 var top = -1
                 if (face != null) {
-                    val p = cls.predict(bmp, RectF(face.boundingBox))
+                    val p = cls.predict(bmp, RectF(face.boundingBox), face.allLandmarks)
                     probs = p
                     top = 0
                     for (i in p.indices) if (p[i] > p[top]) top = i

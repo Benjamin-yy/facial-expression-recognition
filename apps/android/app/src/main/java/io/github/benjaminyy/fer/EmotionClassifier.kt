@@ -9,7 +9,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PointF
 import android.graphics.RectF
+import com.google.mlkit.vision.face.FaceLandmark
 import org.json.JSONObject
 import java.io.File
 import java.nio.FloatBuffer
@@ -27,6 +29,7 @@ class ModelConfig(
     val cropScale: Float,
     val applySoftmax: Boolean,
     val modelFile: String,
+    val align: Boolean,
 ) {
     companion object {
         private val ZH = mapOf(
@@ -63,6 +66,7 @@ class ModelConfig(
                 o.optDouble("crop_scale", 1.15).toFloat(),
                 o.optBoolean("apply_softmax", false),
                 o.optString("model_file", "emotion.onnx"),
+                o.optBoolean("align", false),
             )
         }
     }
@@ -108,7 +112,32 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced") : AutoCloseab
     }
 
     /** 正方形裁剪（中心=人脸框中心，边长=max(w,h)*cropScale，越界补黑），与网页版 docs/app.js 一致。 */
-    private fun crop(src: Bitmap, box: RectF, size: Int): Bitmap {
+    private fun crop(src: Bitmap, box: RectF, size: Int, landmarks: List<FaceLandmark>): Bitmap {
+        if (cfg.align) {
+            val byType = landmarks.associate { it.landmarkType to it.position }
+            val eyes = listOfNotNull(byType[FaceLandmark.LEFT_EYE], byType[FaceLandmark.RIGHT_EYE]).sortedBy { it.x }
+            val mouth = listOfNotNull(byType[FaceLandmark.MOUTH_LEFT], byType[FaceLandmark.MOUTH_RIGHT]).sortedBy { it.x }
+            val nose = byType[FaceLandmark.NOSE_BASE]
+            if (eyes.size == 2 && mouth.size == 2 && nose != null) {
+                val points = eyes + listOf(nose) + mouth
+                val target = listOf(PointF(38.2946f,51.6963f),PointF(73.5318f,51.5014f),PointF(56.0252f,71.7366f),PointF(41.5493f,92.3655f),PointF(70.7299f,92.2041f))
+                    .map { PointF(it.x*size/112f,it.y*size/112f) }
+                val sx=points.map { it.x }.average().toFloat();val sy=points.map { it.y }.average().toFloat()
+                val dx=target.map { it.x }.average().toFloat();val dy=target.map { it.y }.average().toFloat()
+                var denom=0f;var a=0f;var b=0f
+                for(i in 0..4) {
+                    val x=points[i].x-sx;val y=points[i].y-sy;val u=target[i].x-dx;val v=target[i].y-dy
+                    denom+=x*x+y*y;a+=x*u+y*v;b+=x*v-y*u
+                }
+                if(denom>1f) {
+                    a/=denom;b/=denom
+                    val transform=Matrix().apply { setValues(floatArrayOf(a,-b,dx-a*sx+b*sy,b,a,dy-b*sx-a*sy,0f,0f,1f)) }
+                    val aligned=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888)
+                    Canvas(aligned).apply { drawColor(Color.BLACK);drawBitmap(src,transform,Paint(Paint.FILTER_BITMAP_FLAG)) }
+                    return aligned
+                }
+            }
+        }
         val side = max(box.width(), box.height()) * cfg.cropScale
         val x0 = box.centerX() - side / 2f
         val y0 = box.centerY() - side / 2f
@@ -129,12 +158,12 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced") : AutoCloseab
         return out
     }
 
-    fun predict(src: Bitmap, box: RectF): FloatArray {
+    fun predict(src: Bitmap, box: RectF, landmarks: List<FaceLandmark> = emptyList()): FloatArray {
         val s = session ?: throw IllegalStateException("session closed")
         val tensors = mutableMapOf<String, OnnxTensor>()
         try {
             for ((name, size) in inputs) {
-                val bmp = crop(src, box, size)
+                val bmp = crop(src, box, size, landmarks)
                 val n = size * size
                 val px = IntArray(n)
                 bmp.getPixels(px, 0, size, 0, 0, size, size)

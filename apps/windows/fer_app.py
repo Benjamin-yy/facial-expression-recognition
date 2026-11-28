@@ -271,11 +271,13 @@ class App:
             probs, label, box = None, None, None
             if faces:                          # 只有检测到人脸才跑表情模型
                 box = faces[0]
-                p = self.model.predict(rgb, box[:4])
+                p = self.model.predict(rgb, box)
                 self.smoothed = p if self.smoothed is None else SMOOTH * self.smoothed + (1 - SMOOTH) * p
                 probs = self.smoothed
                 k = int(np.argmax(probs))
                 label = f"{self.model.classes_zh[k]} {round(probs[k] * 100)}%"
+            else:
+                self.smoothed = None
             img = annotate(rgb, box, label, self.font)
             now = time.perf_counter()
             fps = 0.9 * fps + 0.1 / max(1e-3, now - last)
@@ -313,7 +315,7 @@ class App:
                 self.update_bars(None)
                 self.set_status("这张图片里没有检测到人脸。")
                 return
-            p = self.model.predict(rgb, faces[0][:4])
+            p = self.model.predict(rgb, faces[0])
             k = int(np.argmax(p))
             font = load_font(max(18, rgb.shape[1] // 28)) or self.font
             self.show_image(annotate(rgb, faces[0], f"{self.model.classes_zh[k]} {round(p[k] * 100)}%", font))
