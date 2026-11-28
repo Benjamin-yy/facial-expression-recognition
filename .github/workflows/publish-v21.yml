@@ -16,59 +16,64 @@ jobs:
     timeout-minutes: 15
     env:
       GH_TOKEN: ${{ github.token }}
-      VERIFIED_RUN: '46138616631'
-      VERIFIED_SHA: '0a5c42c872a8376ecadf5207283781f83b298d1d'
+      VERIFIED_RUN: '46140423354'
+      VERIFIED_SHA: 'd3a1c8e54e85a17458cd66d06d658194839c57b2'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '0a5c42c872a8376ecadf5207283781f83b298d1d'
+          ref: 'd3a1c8e54e85a17458cd66d06d658194839c57b2'
       - name: Confirm application builds and model checks passed
         run: |
           test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN --jq .head_sha)" = "$VERIFIED_SHA"
           gh api repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN/jobs > verified-jobs.json
-          gh api repos/$GITHUB_REPOSITORY/git/trees/$VERIFIED_SHA?recursive=1 > current-tree.json
-          gh api repos/$GITHUB_REPOSITORY/git/trees/843bad6647edc20723ff72e07efe89d6052488cc?recursive=1 > android-tree.json
-          python -c "import json; f=lambda p:{x['path']:x['sha'] for x in json.load(open(p))['tree'] if x['path'].startswith('apps/android/')}; assert f('current-tree.json')==f('android-tree.json'); print('Android source unchanged; preserving previously published APK signature')"
-          python -c "import json; jobs=json.load(open('verified-jobs.json'))['jobs']; need=['models','windows','android']; assert all(any(j['name']==n and j['conclusion']=='success' for j in jobs) for n in need); print('Verified model, Windows and Android checks passed')"
+          python -c "import json; jobs=json.load(open('verified-jobs.json'))['jobs']; assert all(any(j['name']==n and j['conclusion']=='success' for j in jobs) for n in ['models','windows','android']); print('Model, Windows and Android checks passed')"
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: '46138616631'
+          run-id: '46140423354'
           name: v21-windows
           path: out
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: '46138098791'
+          run-id: '46140423354'
           name: v21-android
           path: out
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: '46138616631'
-          name: v21-models
-          path: release-models
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Package only verified assets
+          run-id: '46140423354'
+          name: v21-android-reports
+          path: android-reports
+      - name: Record desktop and responsive Android layouts for review
         run: |
-          cd release-models && zip -r ../out/EmoNexus-v2.1-Models.zip .
-          cd ..
-          cp verified-jobs.json out/ui-validation/
-          zip -r out/EmoNexus-v2.1-Validation.zip out/ui-validation out/source-selftest.txt out/packaged-selftest.txt
-          cp apps/v21/USAGE.md out/EmoNexus-v2.1-USAGE.md
-          cp apps/v21/MODEL_SELECTION.md out/EmoNexus-v2.1-MODEL_SELECTION.md
-          cd out && sha256sum *.zip *.apk > SHA256SUMS.txt
-      - name: Record synthetic desktop UI for review
+          python - <<'PY'
+          import base64, pathlib
+          candidates = [pathlib.Path('out/ui-validation/windows-ui.png')]
+          candidates += sorted(pathlib.Path('android-reports').rglob('android-*.png'))
+          for path in candidates:
+              print('UI_IMAGE_BEGIN ' + path.name)
+              print(base64.b64encode(path.read_bytes()).decode())
+              print('UI_IMAGE_END')
+          PY
+      - name: Publish the two application packages
         run: |
-          python -c "import base64,pathlib; print('UI_PNG_BEGIN'); print(base64.b64encode(pathlib.Path('out/ui-validation/windows-ui.png').read_bytes()).decode()); print('UI_PNG_END')"
-      - name: Publish v2.1 without changing v2.0
-        run: |
+          test -s out/EmoNexus-Android.apk
+          test -s out/EmoNexus-Windows-x64.zip
           gh api --method PATCH repos/$GITHUB_REPOSITORY/git/refs/tags/v2.1 -f sha="$VERIFIED_SHA" -F force=false
-          if gh release view v2.1 >/dev/null 2>&1; then
-            gh release upload v2.1 out/*.zip out/*.apk out/*.md out/SHA256SUMS.txt --clobber
-            gh release edit v2.1 --notes-file apps/v21/RELEASE_NOTES.md --draft=false --latest
-          else
-            gh release create v2.1 out/*.zip out/*.apk out/*.md out/SHA256SUMS.txt --target "$VERIFIED_SHA" --title 'EmoNexus（灵犀）v2.1' --notes-file apps/v21/RELEASE_NOTES.md --latest
-          fi
+          gh release upload v2.1 out/EmoNexus-Android.apk out/EmoNexus-Windows-x64.zip --clobber
+          gh release edit v2.1 --title '灵犀EmoNexus v2.1' --notes-file apps/v21/RELEASE_NOTES.md --draft=false --latest
+      - name: Keep only the requested installation packages
+        run: |
+          gh api repos/$GITHUB_REPOSITORY/releases/tags/v2.1 > release.json
+          python - <<'PY'
+          import json, subprocess
+          keep = {'EmoNexus-Android.apk', 'EmoNexus-Windows-x64.zip'}
+          assets = json.load(open('release.json'))['assets']
+          assert keep <= {a['name'] for a in assets}
+          for asset in assets:
+              if asset['name'] not in keep:
+                  subprocess.run(['gh', 'release', 'delete-asset', 'v2.1', asset['name'], '--yes'], check=True)
+          PY
+          gh api repos/$GITHUB_REPOSITORY/releases/tags/v2.1 > release-final.json
+          python -c "import json; assets=json.load(open('release-final.json'))['assets']; assert {a['name'] for a in assets}=={'EmoNexus-Android.apk','EmoNexus-Windows-x64.zip'}; assert all(a['size']>1000000 for a in assets); print('Exactly two installation packages published')"
