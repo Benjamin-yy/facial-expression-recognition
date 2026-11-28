@@ -32,7 +32,7 @@ class Stabilizer(
 
     fun update(p: FloatArray?): Result {
         if (p == null) {
-            ema = null; history.clear(); pending = -1; pendingCount = 0
+            ema = null; history.clear(); shown = -1; pending = -1; pendingCount = 0
             return Result(-1, State.NONE, null)
         }
         val total = p.sum().takeIf { it > 0f } ?: 1f

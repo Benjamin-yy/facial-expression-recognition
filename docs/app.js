@@ -33,7 +33,7 @@ class Stabilizer {
     return { k, state, p: s };
   }
   update(p) {
-    if (!p) { this.ema = null; this.hist = []; this.pending = -1; this.pendingCount = 0; return { k: -1, state: "none", p: null }; }
+    if (!p) { this.ema = null; this.hist = []; this.shown = -1; this.pending = -1; this.pendingCount = 0; return { k: -1, state: "none", p: null }; }
     const sum = p.reduce((a, b) => a + b, 0) || 1, q = p.map((v) => v / sum);
     this.ema = this.ema ? q.map((v, i) => this.alpha * v + (1 - this.alpha) * this.ema[i]) : q;
     const s = this.ema, top = argmax(s);

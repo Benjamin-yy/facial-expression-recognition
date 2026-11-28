@@ -59,6 +59,7 @@ class Stabilizer:
         if probs is None:
             self.ema = None
             self.history.clear()
+            self.shown = -1
             self.pending, self.pending_count = -1, 0
             return -1, "none", None
         p = [float(v) for v in probs]

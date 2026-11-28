@@ -48,6 +48,7 @@ assert Stabilizer().single([1 / N] * N)[1] == "uncertain"
 r = Stabilizer().single([.05, .02, .03, .05, .40, .05, .05, .35])
 assert r[0] == NEUTRAL and headline(*r) == "平静"
 assert friendly(4, .5) == "有点开心" and friendly(4, .7) == "开心" and friendly(4, .9) == "很开心"
+s = Stabilizer(); s.update(one(4)); assert s.update(None)[0] == -1 and s.update(one(5))[0] == 5
 print("stabiliser OK")
 
 log = EmotionSession("camera", "test")
