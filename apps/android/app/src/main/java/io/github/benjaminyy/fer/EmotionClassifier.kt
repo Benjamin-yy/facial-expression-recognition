@@ -1,0 +1,172 @@
+package io.github.benjaminyy.fer
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import org.json.JSONObject
+import java.io.File
+import java.nio.FloatBuffer
+import kotlin.math.exp
+import kotlin.math.max
+
+/** assets/model/config.json 的内容。换模型时只替换 assets/model/ 下的 emotion.onnx 与 config.json。 */
+class ModelConfig(
+    val inputs: List<Pair<String, Int>>,
+    val output: String,
+    val classes: List<String>,
+    val classesZh: List<String>,
+    val mean: FloatArray,
+    val std: FloatArray,
+    val cropScale: Float,
+    val applySoftmax: Boolean,
+    val modelFile: String,
+) {
+    companion object {
+        private val ZH = mapOf(
+            "happy" to "开心", "sad" to "悲伤", "anger" to "生气", "angry" to "生气", "fear" to "恐惧",
+            "surprise" to "惊讶", "disgust" to "厌恶", "contempt" to "轻蔑", "neutral" to "平静",
+        )
+
+        private fun floats(o: JSONObject, key: String, def: FloatArray): FloatArray {
+            val a = o.optJSONArray(key) ?: return def
+            return FloatArray(a.length()) { a.getDouble(it).toFloat() }
+        }
+
+        fun load(ctx: Context): ModelConfig {
+            val o = JSONObject(ctx.assets.open("model/config.json").bufferedReader(Charsets.UTF_8).use { it.readText() })
+            val inputs = mutableListOf<Pair<String, Int>>()
+            val arr = o.optJSONArray("inputs")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    inputs += obj.getString("name") to obj.getInt("size")
+                }
+            } else {
+                inputs += o.optString("input", "input_224") to o.optInt("size", 224)
+            }
+            val ca = o.getJSONArray("classes")
+            val classes = List(ca.length()) { ca.getString(it) }
+            val za = o.optJSONArray("classes_zh")
+            val zh = if (za != null && za.length() == classes.size) List(za.length()) { za.getString(it) }
+            else classes.map { ZH[it] ?: it }
+            return ModelConfig(
+                inputs, o.optString("output", "probs"), classes, zh,
+                floats(o, "mean", floatArrayOf(0.485f, 0.456f, 0.406f)),
+                floats(o, "std", floatArrayOf(0.229f, 0.224f, 0.225f)),
+                o.optDouble("crop_scale", 1.15).toFloat(),
+                o.optBoolean("apply_softmax", false),
+                o.optString("model_file", "emotion.onnx"),
+            )
+        }
+    }
+}
+
+/** ONNX Runtime 表情分类器。只在同一个后台线程里使用；不用时 close() 释放内存。 */
+class EmotionClassifier(ctx: Context) : AutoCloseable {
+    val cfg = ModelConfig.load(ctx)
+    private val env = OrtEnvironment.getEnvironment()
+    private var session: OrtSession?
+    private val inputs: List<Pair<String, Int>>
+    private val output: String
+    val provider: String
+
+    init {
+        val file = copyModel(ctx, "model/${cfg.modelFile}")
+        val opts = OrtSession.SessionOptions().apply {
+            setIntraOpNumThreads(max(1, minOf(4, Runtime.getRuntime().availableProcessors())))
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+        }
+        val s = env.createSession(file.absolutePath, opts)
+        session = s
+        provider = "CPU"
+        val names = s.inputNames.toList()
+        inputs = if (cfg.inputs.all { it.first in names } || names.size != 1) cfg.inputs
+        else listOf(names[0] to cfg.inputs[0].second)   // 配置里的输入名对不上时，用模型实际的输入名
+        output = if (cfg.output in s.outputNames) cfg.output else s.outputNames.first()
+    }
+
+    /** 模型从 assets 复制到私有目录再加载，避免把整个模型读进 Java 堆（大模型时更省内存）。 */
+    private fun copyModel(ctx: Context, asset: String): File {
+        val dst = File(ctx.filesDir, "emotion.onnx")
+        val stamp = File(ctx.filesDir, "emotion.stamp")
+        val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+        val want = "${pi.lastUpdateTime}:$asset"
+        if (!dst.exists() || !stamp.exists() || stamp.readText() != want) {
+            val tmp = File(ctx.filesDir, "emotion.onnx.tmp")
+            ctx.assets.open(asset).use { inp -> tmp.outputStream().use { inp.copyTo(it, 1 shl 16) } }
+            tmp.renameTo(dst)
+            stamp.writeText(want)
+        }
+        return dst
+    }
+
+    /** 正方形裁剪（中心=人脸框中心，边长=max(w,h)*cropScale，越界补黑），与网页版 docs/app.js 一致。 */
+    private fun crop(src: Bitmap, box: RectF, size: Int): Bitmap {
+        val side = max(box.width(), box.height()) * cfg.cropScale
+        val x0 = box.centerX() - side / 2f
+        val y0 = box.centerY() - side / 2f
+        var stage = size
+        while (stage * 2 <= side && stage * 2 <= 2048) stage *= 2   // 大幅缩小时分级减半，避免锯齿
+        var out = Bitmap.createBitmap(stage, stage, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        c.drawColor(Color.BLACK)
+        val m = Matrix()
+        m.setTranslate(-x0, -y0)
+        m.postScale(stage / side, stage / side)
+        c.drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        while (out.width > size) {
+            val n = Bitmap.createScaledBitmap(out, out.width / 2, out.height / 2, true)
+            out.recycle()
+            out = n
+        }
+        return out
+    }
+
+    fun predict(src: Bitmap, box: RectF): FloatArray {
+        val s = session ?: throw IllegalStateException("session closed")
+        val tensors = mutableMapOf<String, OnnxTensor>()
+        try {
+            for ((name, size) in inputs) {
+                val bmp = crop(src, box, size)
+                val n = size * size
+                val px = IntArray(n)
+                bmp.getPixels(px, 0, size, 0, 0, size, size)
+                bmp.recycle()
+                val data = FloatArray(3 * n)
+                for (j in 0 until n) {
+                    val p = px[j]
+                    data[j] = (((p shr 16) and 0xFF) / 255f - cfg.mean[0]) / cfg.std[0]
+                    data[n + j] = (((p shr 8) and 0xFF) / 255f - cfg.mean[1]) / cfg.std[1]
+                    data[2 * n + j] = ((p and 0xFF) / 255f - cfg.mean[2]) / cfg.std[2]
+                }
+                tensors[name] = OnnxTensor.createTensor(env, FloatBuffer.wrap(data), longArrayOf(1, 3, size.toLong(), size.toLong()))
+            }
+            s.run(tensors, setOf(output)).use { res ->
+                @Suppress("UNCHECKED_CAST")
+                val v = (res.get(output).get().value as Array<FloatArray>)[0]
+                val p = v.copyOf(cfg.classes.size)
+                if (cfg.applySoftmax) {
+                    val mx = p.max()
+                    var sum = 0f
+                    for (i in p.indices) { p[i] = exp(p[i] - mx); sum += p[i] }
+                    for (i in p.indices) p[i] /= sum
+                }
+                return p
+            }
+        } finally {
+            tensors.values.forEach { it.close() }
+        }
+    }
+
+    override fun close() {
+        session?.close()
+        session = null
+    }
+}
