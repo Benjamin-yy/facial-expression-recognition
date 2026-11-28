@@ -30,7 +30,7 @@ class ModelConfig(
 ) {
     companion object {
         private val ZH = mapOf(
-            "happy" to "开心", "sad" to "悲伤", "anger" to "生气", "angry" to "生气", "fear" to "恐惧",
+            "happiness" to "开心", "sadness" to "悲伤", "happy" to "开心", "sad" to "悲伤", "anger" to "生气", "angry" to "生气", "fear" to "恐惧",
             "surprise" to "惊讶", "disgust" to "厌恶", "contempt" to "轻蔑", "neutral" to "平静",
         )
 
@@ -39,8 +39,8 @@ class ModelConfig(
             return FloatArray(a.length()) { a.getDouble(it).toFloat() }
         }
 
-        fun load(ctx: Context): ModelConfig {
-            val o = JSONObject(ctx.assets.open("model/config.json").bufferedReader(Charsets.UTF_8).use { it.readText() })
+        fun load(ctx: Context, preset: String = "balanced"): ModelConfig {
+            val o = JSONObject(ctx.assets.open("model/$preset/config.json").bufferedReader(Charsets.UTF_8).use { it.readText() })
             val inputs = mutableListOf<Pair<String, Int>>()
             val arr = o.optJSONArray("inputs")
             if (arr != null) {
@@ -69,8 +69,8 @@ class ModelConfig(
 }
 
 /** ONNX Runtime 表情分类器。只在同一个后台线程里使用；不用时 close() 释放内存。 */
-class EmotionClassifier(ctx: Context) : AutoCloseable {
-    val cfg = ModelConfig.load(ctx)
+class EmotionClassifier(ctx: Context, preset: String = "balanced") : AutoCloseable {
+    val cfg = ModelConfig.load(ctx, preset)
     private val env = OrtEnvironment.getEnvironment()
     private var session: OrtSession?
     private val inputs: List<Pair<String, Int>>
@@ -78,12 +78,12 @@ class EmotionClassifier(ctx: Context) : AutoCloseable {
     val provider: String
 
     init {
-        val file = copyModel(ctx, "model/${cfg.modelFile}")
+        val file = copyModel(ctx, "model/$preset/${cfg.modelFile}")
         val opts = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(max(1, minOf(4, Runtime.getRuntime().availableProcessors())))
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         }
-        val s = env.createSession(file.absolutePath, opts)
+        val s = try { env.createSession(file.absolutePath, opts) } finally { opts.close() }
         session = s
         provider = "CPU"
         val names = s.inputNames.toList()
@@ -101,7 +101,7 @@ class EmotionClassifier(ctx: Context) : AutoCloseable {
         if (!dst.exists() || !stamp.exists() || stamp.readText() != want) {
             val tmp = File(ctx.filesDir, "emotion.onnx.tmp")
             ctx.assets.open(asset).use { inp -> tmp.outputStream().use { inp.copyTo(it, 1 shl 16) } }
-            tmp.renameTo(dst)
+            check(tmp.renameTo(dst)) { "Cannot install model asset" }
             stamp.writeText(want)
         }
         return dst
@@ -151,13 +151,17 @@ class EmotionClassifier(ctx: Context) : AutoCloseable {
             s.run(tensors, setOf(output)).use { res ->
                 @Suppress("UNCHECKED_CAST")
                 val v = (res.get(output).get().value as Array<FloatArray>)[0]
-                val p = v.copyOf(cfg.classes.size)
+                require(v.size == cfg.classes.size) { "Model output has wrong class count" }
+                val p = v.copyOf()
                 if (cfg.applySoftmax) {
                     val mx = p.max()
                     var sum = 0f
                     for (i in p.indices) { p[i] = exp(p[i] - mx); sum += p[i] }
                     for (i in p.indices) p[i] /= sum
                 }
+                require(p.all { it.isFinite() && it >= 0 } && p.sum() > 0f) { "Invalid model output" }
+                val total = p.sum()
+                for (i in p.indices) p[i] /= total
                 return p
             }
         } finally {
@@ -170,3 +174,4 @@ class EmotionClassifier(ctx: Context) : AutoCloseable {
         session = null
     }
 }
+

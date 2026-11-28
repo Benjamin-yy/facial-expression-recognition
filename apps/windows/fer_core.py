@@ -135,3 +135,4 @@ class FaceDetector:
                 res.append((x, y, w, h, float(f[-1])))
         res.sort(key=lambda r: r[2] * r[3], reverse=True)
         return res
+

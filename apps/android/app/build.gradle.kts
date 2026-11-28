@@ -8,29 +8,18 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "io.github.benjaminyy.fer"
+        applicationId = "io.github.benjaminyy.fer.v21"
         minSdk = 24
         targetSdk = 34
-        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "1.0"
+        versionCode = 21000 + (System.getenv("VERSION_CODE") ?: "1").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "2.1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
-    }
-
-    // 公开仓库里的自签名证书，仅用于让 APK 可安装/可覆盖升级，不代表身份
-    signingConfigs {
-        create("release") {
-            storeFile = file("../keystore/fer-release.p12")
-            storePassword = "fer-android-2026"
-            keyAlias = "fer"
-            keyPassword = "fer-android-2026"
-            storeType = "pkcs12"
-        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
@@ -41,10 +30,12 @@ android {
     kotlinOptions { jvmTarget = "17" }
 
     androidResources { noCompress += listOf("onnx") }
+    testOptions { unitTests.isReturnDefaultValues = true }
     packaging { jniLibs { useLegacyPackaging = true } }
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.core:core-splashscreen:1.0.1")
@@ -57,3 +48,4 @@ dependencies {
     implementation("com.google.mlkit:face-detection:16.1.7")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 }
+

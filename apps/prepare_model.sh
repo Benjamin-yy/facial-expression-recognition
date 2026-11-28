@@ -18,3 +18,4 @@ fi
 [ -f "$ROOT/docs/model/metrics.json" ] && [ ! -f "$DEST/metrics.json" ] && cp "$ROOT/docs/model/metrics.json" "$DEST/" || true
 ls -la "$DEST"
 python3 -c "import json,sys; c=json.load(open(sys.argv[1])); assert c['classes'] and (c.get('inputs') or c.get('input')); print('config ok:', c.get('inputs'), len(c['classes']), 'classes')" "$DEST/config.json"
+
