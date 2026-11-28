@@ -1,3 +1,26 @@
+# EmoNexus（灵犀）v2.1
+
+面向 Windows 与 Android 的离线表情识别应用。新版使用作者公开的 DDAMFN++ 七类权重，附带 MobileFaceNet 极速档；不使用原 v2.0 的自训练权重，也不使用 EfficientNet-B0。
+
+- **[下载 v2.1 安装包与模型](https://github.com/Benjamin-yy/facial-expression-recognition/releases/tag/v2.1)**
+- [使用说明](apps/v21/USAGE.md) · [模型选型与公开权重来源](apps/v21/MODEL_SELECTION.md) · [更新记录](apps/v21/RELEASE_NOTES.md)
+- 最终七类：`anger / disgust / fear / happiness / sadness / surprise / neutral`。
+- 新增实时情绪时间轴、七维情绪画像、自动 HTML/PNG/JSON 报告、一键截图与新版界面。
+- Windows ZIP 解压即用；Android 7.0+，独立包名，可与旧版同时安装。
+- 新模型构建和测试由 GitHub Actions 完成，无需在本机训练。构建时下载固定作者权重，校验哈希及导出一致性。
+- “最新论文”不等于“可直接部署的最好模型”：本次对 2025–2026 年研究与公开检查点的核查及取舍见模型选型文档。DDAMFN++ 并非 2026 年首发，不作全球最优声明。
+
+## v2.0 完整保留
+
+[旧版安装包](https://github.com/Benjamin-yy/facial-expression-recognition/releases/tag/v2.0) · [旧版代码备份分支](https://github.com/Benjamin-yy/facial-expression-recognition/tree/archive/v2.0-original)
+
+原来的 `docs/model/`、`models/best_model.pt`、`src/` 与 `src7/` 保留，便于继续使用和研究自己的模型。网页版目前沿用 v2.0；v2.1 此次更新原生 Windows 和 Android 应用。
+
+重建旧版时在 Actions 中选择 `archive/v2.0-original` 分支；新版使用 `Build and release EmoNexus v2.1`。不要把旧版包含 contempt、缺少 neutral 的模型直接改标签当成新版七类模型。
+
+<details>
+<summary>展开 v2.0 原始项目说明、训练方法与实验结果</summary>
+
 # EmoNexus（灵犀 · 情感感知）
 
 基于端侧人工智能的实时情感感知系统：7 类情绪（开心、悲伤、生气、恐惧、惊讶、厌恶、轻蔑），电脑 / 手机 / 网页本地运行。
@@ -71,3 +94,6 @@ python src/predict.py --image a.jpg
 
 ## 网站
 `docs/` 为纯前端：MediaPipe 人脸检测 + onnxruntime-web 本地推理，图像不上传服务器。摄像头需 HTTPS。
+
+</details>
+

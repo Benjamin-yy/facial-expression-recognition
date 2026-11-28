@@ -39,8 +39,10 @@ class App(legacy.App):
         self.profile_folder = None
         super().__init__(root)
         root.title("EmoNexus · 灵犀 2.1")
-        root.minsize(1080, 820)
-        root.geometry("1200x880")
+        root.minsize(960, 650)
+        width = min(1200, max(960, root.winfo_screenwidth() - 60))
+        height = min(880, max(650, root.winfo_screenheight() - 100))
+        root.geometry(f"{width}x{height}+20+20")
         self.model_dir = str(model_root() / "balanced")
         self.set_status("已就绪 · 本机离线识别 · 停止识别后自动生成报告")
 

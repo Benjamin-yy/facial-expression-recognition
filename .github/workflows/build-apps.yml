@@ -1,4 +1,4 @@
-name: Build apps (Windows + Android)
+name: Legacy apps — select archive/v2.0-original
 
 # 手动运行（Actions → Build apps → Run workflow）或推送 v* 标签时构建，并把安装包发布到 GitHub Release。
 # 换模型：替换 docs/model/emotion.onnx + config.json（或放到 apps/model/），再运行本工作流；
@@ -31,6 +31,7 @@ env:
 
 jobs:
   windows:
+    if: github.ref == 'refs/heads/archive/v2.0-original'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -87,6 +88,7 @@ jobs:
           path: EmoNexus-Windows-x64.zip
 
   android:
+    if: github.ref == 'refs/heads/archive/v2.0-original'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -115,6 +117,7 @@ jobs:
           path: EmoNexus-Android.apk
 
   release:
+    if: github.ref == 'refs/heads/archive/v2.0-original'
     needs: [windows, android]
     runs-on: ubuntu-latest
     steps:
@@ -137,3 +140,4 @@ jobs:
           else
             gh release create "$TAG" out/EmoNexus-Windows-x64.zip out/EmoNexus-Android.apk --target "$GITHUB_SHA" --title "EmoNexus（灵犀）$TAG" --notes "$NOTES"
           fi
+
