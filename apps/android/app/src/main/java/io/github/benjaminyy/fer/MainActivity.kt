@@ -8,6 +8,12 @@ import android.content.ContentValues
 import android.content.Intent
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import android.graphics.Rect
+import androidx.camera.core.Preview
+import androidx.camera.view.PreviewView
 import android.provider.MediaStore
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.FileProvider
@@ -71,7 +77,7 @@ import kotlin.math.roundToInt
 class MainActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "FER"
-        private const val MIN_FRAME_MS = 50L     // 最多约 20 FPS（分析和界面刷新都不超过这个频率）
+        private const val MIN_FRAME_MS = 110L     // 最多约 20 FPS（分析和界面刷新都不超过这个频率）
         private const val SMOOTH = 0.6f          // 概率指数平滑，与网页版一致
 
         /** 每类情绪的表情符号和颜色（Apple 系统色） */
@@ -91,6 +97,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var view: ImageView
+    private lateinit var cameraPreview: PreviewView
+    private lateinit var faceOverlay: FaceOverlay
     private lateinit var placeholder: View
     private lateinit var resultCard: View
     private lateinit var topEmoji: TextView
@@ -115,6 +123,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var portraitView: EmotionChart
     private lateinit var portraitStats: TextView
     private var lastErrorAt = 0L
+    private val reportWorker = Executors.newSingleThreadExecutor()
+    private var reportReady = false
+    private var pendingOpenReport = false
+    @Volatile private var uiPending = false
+    private var analysisIntervalMs = MIN_FRAME_MS
 
     // 所有模型推理都在这一个后台线程里做；分类器只在这个线程创建/使用/释放
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
@@ -136,7 +149,7 @@ class MainActivity : AppCompatActivity() {
         if (ok) startCamera() else {
             cameraWanted = false
             setStartState(false)
-            status.text = "需要摄像头权限才能实时识别，可以改用“选择照片”。"
+            status.text = "相机权限未开启"
         }
     }
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -150,6 +163,10 @@ class MainActivity : AppCompatActivity() {
         setupEdgeToEdge()
 
         view = findViewById(R.id.view)
+        cameraPreview = findViewById(R.id.cameraPreview)
+        cameraPreview.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        cameraPreview.scaleType = PreviewView.ScaleType.FILL_CENTER
+        faceOverlay = findViewById(R.id.faceOverlay)
         placeholder = findViewById(R.id.placeholder)
         resultCard = findViewById(R.id.resultCard)
         topEmoji = findViewById(R.id.topEmoji)
@@ -194,7 +211,12 @@ class MainActivity : AppCompatActivity() {
         tappable(findViewById(R.id.screenshotBtn)) { saveScreenshot() }
         tappable(findViewById(R.id.reportBtn)) { openReport() }
         updateModelButton()
-        status.text = "$modelInfo · 全部在本机离线运行"
+        status.text = ""
+        val root = findViewById<View>(R.id.root)
+        root.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (r-l != or-ol || b-t != ob-ot) adjustLayout(r-l,b-t)
+        }
+        root.post { adjustLayout(root.width,root.height) }
     }
 
     // ---------------- 外观 ----------------
@@ -233,7 +255,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setStartState(running: Boolean) {
-        startBtn.text = if (running) "停止" else "开启摄像头"
+        startBtn.text = if (running) "停止" else "开始"
         startBtn.setCompoundDrawablesRelativeWithIntrinsicBounds(
             null, ContextCompat.getDrawable(this, if (running) R.drawable.ic_stop else R.drawable.ic_play), null, null
         )
@@ -251,9 +273,9 @@ class MainActivity : AppCompatActivity() {
         cfg.classesZh.forEachIndexed { i, name ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             val lab = TextView(this).apply {
-                text = "${EMOJI[cfg.classes[i]] ?: ""} $name".trim()
+                text = name
                 setTextColor(secondary); textSize = 14f
-                width = (68 * dp).toInt(); maxLines = 1
+                width = (46 * dp).toInt(); maxLines = 1
             }
             val bar = PillBar(this).apply { color = emoColors[i] }
             val pct = TextView(this).apply {
@@ -263,19 +285,20 @@ class MainActivity : AppCompatActivity() {
             row.addView(lab)
             row.addView(bar, LinearLayout.LayoutParams(0, (8 * dp).toInt(), 1f).apply { marginStart = (8 * dp).toInt(); marginEnd = (8 * dp).toInt() })
             row.addView(pct)
-            box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (28 * dp).toInt()))
+            val rowHeight=max(30*dp,24*resources.displayMetrics.scaledDensity).toInt()
+            box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,rowHeight))
             rows += Row(lab, bar, pct)
         }
     }
 
     private fun render(probs: FloatArray?) {
-        sessionLog?.add(probs, SystemClock.elapsedRealtime(), sessionLog?.mode == "photo")
-        refreshPortrait()
+        val recorded = sessionLog?.add(probs, SystemClock.elapsedRealtime(), sessionLog?.mode == "photo") ?: false
+        if (recorded) refreshPortrait()
         val secondary = ContextCompat.getColor(this, R.color.label_secondary)
         val labelColor = ContextCompat.getColor(this, R.color.label)
         if (probs == null) {
             topLabel.text = "未检测到人脸"
-            topSub.text = "请正对镜头，保持光线充足"
+            topSub.text = ""
             lastTop = -1
             topConf.text = ""
             rows.forEach { r -> animateRow(r, 0f) }
@@ -286,16 +309,15 @@ class MainActivity : AppCompatActivity() {
         var top = 0
         for (i in probs.indices) if (probs[i] > probs[top]) top = i
         rows.forEachIndexed { i, r -> animateRow(r, probs.getOrElse(i) { 0f }) }
-        highlight(top, secondary, labelColor)
         if (top != lastTop) {
+            highlight(top, secondary, labelColor)
             topEmoji.text = EMOJI[cfg.classes[top]] ?: "🙂"
-            topEmoji.scaleX = 0.6f; topEmoji.scaleY = 0.6f
-            topEmoji.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(OvershootInterpolator(2.5f)).start()
+
             topLabel.text = cfg.classesZh[top]
             topConf.setTextColor(emoColors[top])
             lastTop = top
         }
-        topSub.text = "${cfg.classes[top].replaceFirstChar { it.uppercase() }} · 置信度"
+        topSub.text = cfg.classes[top].replaceFirstChar { it.uppercase() }
         topConf.text = "${(probs[top] * 100).roundToInt()}%"
         showResultCard(true)
     }
@@ -313,19 +335,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun animateRow(r: Row, target: Float) {
-        r.anim?.cancel()
-        val from = r.bar.value
-        if (kotlin.math.abs(from - target) < 0.002f) { r.bar.value = target; r.pct.text = "${(target * 100).roundToInt()}%"; return }
-        r.anim = ValueAnimator.ofFloat(from, target).apply {
-            duration = 220
-            interpolator = DecelerateInterpolator()
-            addUpdateListener {
-                val v = it.animatedValue as Float
-                r.bar.value = v
-                r.pct.text = "${(v * 100).roundToInt()}%"
-            }
-            start()
-        }
+        if (kotlin.math.abs(r.bar.value - target) >= .003f) r.bar.value = target
+        val value = (target * 100).roundToInt().toString() + "%"
+        if (r.pct.text.toString() != value) r.pct.text = value
     }
 
     private fun showResultCard(show: Boolean) {
@@ -357,8 +369,8 @@ class MainActivity : AppCompatActivity() {
             setGravity(Gravity.BOTTOM)
         }
         val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { null }
-        d.findViewById<TextView>(R.id.aboutVersion)?.text = if (ver != null) "EmoNexus · 版本 $ver" else "EmoNexus"
-        d.findViewById<TextView>(R.id.aboutModel)?.text = "${cfg.classesZh.joinToString("、")}\n$modelInfo · 全部在本机离线运行，画面不上传"
+        d.findViewById<TextView>(R.id.aboutVersion)?.text = "EmoNexus"
+        d.findViewById<TextView>(R.id.aboutModel)?.text = presetName() + "\n" + cfg.classesZh.joinToString(" · ")
         d.findViewById<View>(R.id.aboutDone)?.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             d.dismiss()
@@ -379,10 +391,10 @@ class MainActivity : AppCompatActivity() {
             )
         }
         classifier?.let { return it }
-        runOnUiThread { status.text = "正在加载表情模型…" }
+        runOnUiThread { status.text = "准备中…" }
         val c = EmotionClassifier(applicationContext, selectedPreset)
         classifier = c
-        runOnUiThread { status.text = "模型已加载（${c.provider}）" }
+
         return c
     }
 
@@ -391,7 +403,7 @@ class MainActivity : AppCompatActivity() {
             classifier?.close()
             classifier = null
             smoothed = null
-            System.gc()
+
         }
     }
 
@@ -430,7 +442,9 @@ class MainActivity : AppCompatActivity() {
         generation++
         cameraWanted = true
         setStartState(true)
-        view.scaleType = ImageView.ScaleType.CENTER_CROP
+        view.visibility = View.GONE
+        cameraPreview.visibility = View.VISIBLE
+        faceOverlay.visibility = View.VISIBLE
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             try {
@@ -447,7 +461,7 @@ class MainActivity : AppCompatActivity() {
                 val analysis = ImageAnalysis.Builder()
                     .setResolutionSelector(
                         ResolutionSelector.Builder().setResolutionStrategy(
-                            ResolutionStrategy(Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+                            ResolutionStrategy(Size(480, 360), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
                         ).build()
                     )
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -456,10 +470,11 @@ class MainActivity : AppCompatActivity() {
                 val front = facing == CameraSelector.LENS_FACING_FRONT
                 worker.execute { smoothed = null }
                 analysis.setAnalyzer(worker) { proxy -> analyze(proxy, front) }
-                provider.bindToLifecycle(this, sel(facing), analysis)
+                val preview = Preview.Builder().build().also { it.setSurfaceProvider(cameraPreview.surfaceProvider) }
+                provider.bindToLifecycle(this, sel(facing), preview, analysis)
                 cameraActive = true
                 placeholder.visibility = View.GONE
-                status.text = if (front) "前置摄像头已开启" else "后置摄像头已开启"
+                status.text = "识别中"
             } catch (e: Exception) {
                 Log.e(TAG, "camera", e)
                 cameraWanted = false
@@ -479,9 +494,11 @@ class MainActivity : AppCompatActivity() {
         cameraActive = false
         cameraProvider?.unbindAll()
         setStartState(false)
-        releaseModels()
+        cameraPreview.visibility = View.GONE
+        faceOverlay.visibility = View.GONE
+        latestFrame?.let { view.setImageBitmap(it); view.visibility = View.VISIBLE }
         if (wasOn) {
-            status.text = if (reportFolder != null) "识别已结束 · 情绪画像已自动保存" else "摄像头已关闭"
+            status.text = "已停止"
         }
     }
 
@@ -490,7 +507,8 @@ class MainActivity : AppCompatActivity() {
             if (!cameraActive) return
             val token = generation
             val now = SystemClock.elapsedRealtime()
-            if (now - lastFrame < MIN_FRAME_MS) return
+            if (now - lastFrame < analysisIntervalMs || uiPending) return
+            val workStarted = SystemClock.elapsedRealtime()
             val dt = (now - lastFrame).coerceAtLeast(1)
             lastFrame = now
             val cls = ensureModels()
@@ -499,6 +517,7 @@ class MainActivity : AppCompatActivity() {
             m.postRotate(proxy.imageInfo.rotationDegrees.toFloat())
             if (front) m.postScale(-1f, 1f)      // 前置镜像显示（模型内部已做翻转 TTA，不影响结果）
             val bmp = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+            if (bmp !== raw) raw.recycle()
             val faces = detect(bmp)
             val face = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
             var top = -1
@@ -513,16 +532,23 @@ class MainActivity : AppCompatActivity() {
                 smoothed = null
             }
             val out = annotate(bmp, face, top)
+            if (out !== bmp) bmp.recycle()
             val probs = smoothed?.copyOf()
-            fps = 0.9f * fps + 0.1f * (1000f / dt)
-            val meta = "${fps.roundToInt()} FPS · ${faces.size} 张人脸 · ${if (front) "前置" else "后置"}"
+            val faceBox = face?.let { RectF(it.boundingBox) }
+            val color = if (top >= 0) emoColors[top] else Color.WHITE
+            val workMs = SystemClock.elapsedRealtime() - workStarted
+            analysisIntervalMs = (workMs * 11 / 10).coerceIn(MIN_FRAME_MS, 280L)
+            uiPending = true
             runOnUiThread {
-                if (cameraActive && token == generation) {
-                    latestFrame = out
-                    view.setImageBitmap(out)
-                    render(probs)
-                    status.text = meta
-                }
+                try {
+                    if (cameraActive && token == generation) {
+                        val old = latestFrame
+                        latestFrame = out
+                        faceOverlay.update(faceBox, out.width, out.height, color)
+                        render(probs)
+                        old?.takeIf { it !== out && !it.isRecycled }?.recycle()
+                    } else out.recycle()
+                } finally { uiPending = false }
             }
         } catch (e: Exception) {
             Log.e(TAG, "analyze", e)
@@ -541,6 +567,9 @@ class MainActivity : AppCompatActivity() {
         beginSession("photo")
         val token = ++generation
         placeholder.visibility = View.GONE
+        cameraPreview.visibility = View.GONE
+        faceOverlay.visibility = View.GONE
+        view.visibility = View.VISIBLE
         view.scaleType = ImageView.ScaleType.FIT_CENTER
         status.text = "正在识别…"
         worker.execute {
@@ -564,7 +593,7 @@ class MainActivity : AppCompatActivity() {
                     view.setImageBitmap(out)
                     if (probs == null) { resetResults(); render(null) } else render(probs)
                     finishSession()
-                    status.text = if (face == null) "这张照片里没有检测到人脸。" else "检测到 ${faces.size} 张人脸，显示最大的一张。"
+                    status.text = if (face == null) "未检测到人脸" else "识别完成"
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "photo", e)
@@ -600,60 +629,81 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- Sessions, exports and model selection ----------------
     private fun presetName() = if (selectedPreset == "fast") "极速 · MobileFaceNet" else "精度 · DDAMFN++"
-    private fun updateModelButton() { findViewById<TextView>(R.id.modelBtn).text = presetName() + " ▾" }
+    private fun updateModelButton() { findViewById<TextView>(R.id.modelBtn).text = if (selectedPreset == "fast") "极速 ▾" else "精度 ▾" }
     private fun chooseModel() {
-        AlertDialog.Builder(this).setTitle("选择离线模型")
+        AlertDialog.Builder(this).setTitle("识别模式")
             .setSingleChoiceItems(arrayOf("精度 · DDAMFN++", "极速 · MobileFaceNet"), if (selectedPreset == "fast") 1 else 0) { dialog, which ->
                 stopCamera()
+                releaseModels()
                 selectedPreset = if (which == 1) "fast" else "balanced"
                 getPreferences(MODE_PRIVATE).edit().putString("preset", selectedPreset).apply()
                 cfg = ModelConfig.load(this, selectedPreset)
                 emoColors = IntArray(7) { EmotionArt.COLORS[it] }
                 modelInfo = presetName() + " · 7 类"
                 buildBars(); resetResults(); updateModelButton()
-                status.text = "已切换模型，下次识别时加载"
+                status.text = "已切换"
                 dialog.dismiss()
             }.setNegativeButton("取消", null).show()
     }
     private fun beginSession(mode: String) {
         generation++
         sessionLog = SessionLog(mode, presetName(), SystemClock.elapsedRealtime())
-        reportFolder = null; latestFrame = null; lastTop = -1
+        reportFolder = null; reportReady = false; pendingOpenReport = false
+        view.setImageDrawable(null)
+        latestFrame?.takeIf { !it.isRecycled }?.recycle()
+        latestFrame = null; lastTop = -1
+        resetResults()
         refreshPortrait()
     }
     private fun refreshPortrait() {
         timelineView.log = sessionLog; portraitView.log = sessionLog
         val s = sessionLog?.summary()
-        portraitStats.text = if (s == null || s.n == 0) "完成识别后，自动生成本次画像与分析报告"
+        portraitStats.text = if (s == null || s.n == 0) "暂无记录"
             else "有效采样 " + s.n + " 次  ·  观察 " + "%.1f".format(Locale.ROOT,s.duration) + " 秒\n平均分类置信度 " +
                 "%.1f%%".format(Locale.ROOT,s.confidence*100) + "  ·  类别切换 " + s.switches + " 次\n相邻预测稳定度 " +
                 (s.stability?.let { "%.1f%%".format(Locale.ROOT,it*100) } ?: "样本不足")
     }
     private fun finishSession() {
-        val log = sessionLog ?: return
-        if (reportFolder != null || log.summary().n == 0) return
-        try {
-            val name = SimpleDateFormat("yyyyMMdd-HHmmss-SSS",Locale.ROOT).format(Date())
-            val dir = File(filesDir,"reports/" + name).apply { mkdirs() }
-            File(dir,"report.html").writeText(log.html(), Charsets.UTF_8)
-            File(dir,"data.json").writeText(log.json(), Charsets.UTF_8)
-            val png = EmotionArt.report(log, latestFrame)
-            File(dir,"portrait.png").outputStream().use { png.compress(Bitmap.CompressFormat.PNG,100,it) };png.recycle()
-            reportFolder = dir;refreshPortrait()
-        } catch (e: Exception) { status.text = "报告保存失败：" + e.message }
+        val original = sessionLog ?: return
+        if (reportFolder != null || original.summary().n == 0) return
+        val log = original.snapshot()
+        val frame = latestFrame?.copy(Bitmap.Config.ARGB_8888, false)
+        val name = SimpleDateFormat("yyyyMMdd-HHmmss-SSS",Locale.ROOT).format(Date())
+        val dir = File(filesDir,"reports/" + name)
+        reportFolder = dir; reportReady = false
+        reportWorker.execute {
+            try {
+                dir.mkdirs()
+                File(dir,"report.html").writeText(log.html(), Charsets.UTF_8)
+                File(dir,"data.json").writeText(log.json(), Charsets.UTF_8)
+                val png = EmotionArt.report(log, frame)
+                File(dir,"portrait.png").outputStream().use { png.compress(Bitmap.CompressFormat.PNG,100,it) }
+                png.recycle()
+                runOnUiThread {
+                    if (!isDestroyed && sessionLog === original) {
+                        reportReady = true; status.text = "报告已保存"
+                        if (pendingOpenReport) { pendingOpenReport=false; openReport() }
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { if (!isDestroyed && sessionLog === original) { reportFolder=null; status.text="保存失败" } }
+            } finally { frame?.recycle() }
+        }
     }
+
     private fun openReport() {
         if (cameraWanted) stopCamera()
         finishSession()
         val dir = reportFolder
-        if (dir == null) { status.text = "尚无有效人脸样本，请先完成一次识别";return }
+        if (dir == null) { status.text = "暂无记录";return }
+        if (!reportReady) { pendingOpenReport=true;status.text="正在生成报告…";return }
         val image = ImageView(this).apply {
             setImageURI(Uri.fromFile(File(dir,"portrait.png")));adjustViewBounds=true
             scaleType=ImageView.ScaleType.FIT_CENTER
         }
         val scroll = android.widget.ScrollView(this).apply { addView(image) }
-        AlertDialog.Builder(this).setTitle("本次情绪画像 · 已自动保存").setView(scroll)
-            .setPositiveButton("分享完整报告") { _,_ -> shareReport(dir) }
+        AlertDialog.Builder(this).setTitle("情绪画像").setView(scroll)
+            .setPositiveButton("分享报告") { _,_ -> shareReport(dir) }
             .setNeutralButton("保存画像") { _,_ -> savePortrait() }.setNegativeButton("关闭",null).show()
     }
     private fun shareReport(dir: File) {
@@ -674,13 +724,34 @@ class MainActivity : AppCompatActivity() {
         saveBitmap(EmotionArt.report(log, latestFrame))
     }
     private fun saveScreenshot() {
-        if (latestFrame == null) { status.text="请先识别一张照片或开启摄像头";return }
+        if (latestFrame == null) { status.text="暂无画面";return }
         val root = findViewById<View>(R.id.root)
         val image = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(image))
-        saveBitmap(image)
+        if (Build.VERSION.SDK_INT >= 26) {
+            val pos = IntArray(2); root.getLocationInWindow(pos)
+            try {
+                PixelCopy.request(window, Rect(pos[0],pos[1],pos[0]+root.width,pos[1]+root.height), image, { result ->
+                    if (result == PixelCopy.SUCCESS) saveBitmap(image)
+                    else { image.recycle(); savePortrait() }
+                }, Handler(Looper.getMainLooper()))
+            } catch (_: Exception) { image.recycle(); savePortrait() }
+        } else {
+            root.draw(Canvas(image))
+            if (cameraActive) {
+                val preview = cameraPreview.bitmap
+                if (preview != null) {
+                    val pos=IntArray(2);val rootPos=IntArray(2)
+                    cameraPreview.getLocationInWindow(pos);root.getLocationInWindow(rootPos)
+                    Canvas(image).drawBitmap(preview,(pos[0]-rootPos[0]).toFloat(),(pos[1]-rootPos[1]).toFloat(),null)
+                    preview.recycle()
+                }
+            }
+            saveBitmap(image)
+        }
     }
+
     private fun saveBitmap(image: Bitmap) {
+        reportWorker.execute {
         try {
             val name="EmoNexus-" + SimpleDateFormat("yyyyMMdd-HHmmss-SSS",Locale.ROOT).format(Date()) + ".png"
             if (Build.VERSION.SDK_INT >= 29) {
@@ -693,18 +764,41 @@ class MainActivity : AppCompatActivity() {
                     contentResolver.openOutputStream(uri)?.use { check(image.compress(Bitmap.CompressFormat.PNG,100,it)) } ?: error("无法写入图片")
                     values.clear();values.put(MediaStore.Images.Media.IS_PENDING,0);contentResolver.update(uri,values,null,null)
                 } catch(e:Exception) { contentResolver.delete(uri,null,null);throw e }
-                status.text="图片已保存到相册 Pictures/EmoNexus"
+                runOnUiThread { if (!isDestroyed) status.text="已保存到相册" }
             } else {
                 val folder=File(getExternalFilesDir(Environment.DIRECTORY_PICTURES),"EmoNexus").apply { mkdirs() }
                 val file=File(folder,name);file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG,100,it) }
-                status.text="图片已保存 · 可通过分享另存到相册"
+
                 val uri=FileProvider.getUriForFile(this,packageName+".files",file)
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                runOnUiThread { if (!isDestroyed) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                     type="image/png";putExtra(Intent.EXTRA_STREAM,uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                },"保存或分享图片"))
+                },"保存图片")) }
             }
-        } catch(e:Exception) { status.text="图片保存失败：" + e.message }
+        } catch(e:Exception) { runOnUiThread { if (!isDestroyed) status.text="保存失败" } }
         finally { image.recycle() }
+        }
+    }
+
+    private fun adjustLayout(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val density=resources.displayMetrics.density
+        val wide=width/density >= 700
+        val columns=findViewById<LinearLayout>(R.id.contentColumns)
+        val capture=findViewById<LinearLayout>(R.id.captureColumn)
+        val insights=findViewById<LinearLayout>(R.id.insightsColumn)
+        columns.orientation=if(wide)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        val gap=(12*density).toInt()
+        capture.layoutParams=LinearLayout.LayoutParams(if(wide)0 else -1,-2,if(wide)1f else 0f).apply { marginEnd=if(wide)gap else 0 }
+        insights.layoutParams=LinearLayout.LayoutParams(if(wide)0 else -1,-2,if(wide)1f else 0f)
+        val available=if(wide)(width-44*density)/2f else width-32*density
+        val previewHeight=(available*.84f).coerceIn(190*density,minOf(410*density,max(190*density,height*.46f)))
+        findViewById<View>(R.id.previewCard).layoutParams.let { it.height=previewHeight.toInt();findViewById<View>(R.id.previewCard).layoutParams=it }
+        portraitView.layoutParams=LinearLayout.LayoutParams(-1,(if(wide)230*density else minOf(260*density,available*.72f)).toInt())
+    }
+    override fun onConfigurationChanged(config: Configuration) {
+        super.onConfigurationChanged(config)
+        val root=findViewById<View>(R.id.root)
+        root.post { adjustLayout(root.width,root.height);if(cameraWanted)startCamera() }
     }
 
     // ---------------- 生命周期：离开前台即释放相机和模型 ----------------
@@ -742,6 +836,7 @@ class MainActivity : AppCompatActivity() {
             detector = null
         }
         worker.shutdown()
+        reportWorker.shutdown()
         super.onDestroy()
     }
 }

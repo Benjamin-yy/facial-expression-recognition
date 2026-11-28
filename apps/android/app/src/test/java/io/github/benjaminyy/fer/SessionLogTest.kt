@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionLogTest {
+    @Test fun longSessionsKeepSummaryWorkBounded() {
+        val log=SessionLog("camera","test",0)
+        repeat(10000) { i -> log.add(if(i%2==0)floatArrayOf(1f,0f,0f,0f,0f,0f,0f) else floatArrayOf(0f,0f,0f,0f,0f,0f,1f),i*500L) }
+        val start=System.nanoTime()
+        repeat(20000) { assertEquals(10000,log.summary().n) }
+        val ms=(System.nanoTime()-start)/1000000
+        assertEquals(9999,log.summary().switches)
+        assertEquals(.5f,log.summary().means[0],.0001f)
+        assertEquals(.5f,log.summary().means[6],.0001f)
+        println("SESSION_SUMMARY_10000_SAMPLES_20000_READS_MS="+ms)
+        assertTrue("Summary cost scales with session length",ms<2000)
+    }
     @Test fun missingFaceBreaksTransitions() {
         val log=SessionLog("camera","test",0)
         log.add(floatArrayOf(1f,0f,0f,0f,0f,0f,0f),0)

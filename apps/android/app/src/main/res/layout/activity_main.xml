@@ -1,256 +1,103 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:id="@+id/root"
-    android:fillViewport="true"
-    android:background="@color/bg"
-    android:clipToPadding="false"
-    android:paddingEnd="0dp">
+    android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@color/bg">
 
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingStart="16dp" android:paddingEnd="16dp">
-
-    <!-- iOS 大标题 -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="bottom"
-        android:orientation="horizontal"
-        android:paddingStart="4dp"
-        android:paddingTop="10dp"
-        android:paddingBottom="12dp">
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif"
-                android:includeFontPadding="false"
-                android:letterSpacing="0.02"
-                android:text="EmoNexus  /  2.1 · 看见表情的变化"
-                android:textAllCaps="false"
-                android:textColor="@color/label_secondary"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:fontFamily="sans-serif"
-                android:letterSpacing="-0.01"
-                android:text="灵犀"
-                android:textColor="@color/label"
-                android:textSize="34sp"
-                android:textStyle="bold" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="76dp" android:paddingTop="10dp" android:paddingBottom="10dp"
+        android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="22dp" android:paddingEnd="20dp">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="灵犀"
+                android:fontFamily="sans-serif" android:textSize="28sp" android:textStyle="bold" android:textColor="@color/label" android:includeFontPadding="false"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="EmoNexus"
+                android:textSize="12sp" android:letterSpacing="0.07" android:textColor="@color/label_secondary"/>
         </LinearLayout>
-
-        <ImageButton
-            android:id="@+id/aboutBtn"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginBottom="6dp"
-            android:background="@drawable/circle_fill"
-            android:contentDescription="关于"
-            android:padding="8dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_info"
-            app:tint="@color/accent" />
+        <TextView android:id="@+id/modelBtn" android:layout_width="72dp" android:layout_height="36dp"
+            android:layout_marginEnd="12dp" android:background="@drawable/control_segment" android:gravity="center"
+            android:text="精度 ▾" android:textColor="@color/accent" android:textSize="13sp" android:clickable="true" android:focusable="true"/>
+        <ImageButton android:id="@+id/aboutBtn" android:layout_width="36dp" android:layout_height="36dp"
+            android:background="@drawable/circle_fill" android:contentDescription="关于" android:padding="8dp"
+            android:src="@drawable/ic_info" app:tint="@color/label_secondary"/>
     </LinearLayout>
 
-    <TextView android:id="@+id/modelBtn" android:layout_width="match_parent" android:layout_height="48dp" android:gravity="center_vertical" android:paddingStart="16dp" android:layout_marginBottom="12dp" android:background="@drawable/card_surface" android:text="精度 · DDAMFN++ ▾" android:textColor="@color/accent" android:textSize="14sp" android:clickable="true" android:focusable="true"/>
+    <ScrollView android:id="@+id/contentScroll" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:fillViewport="true" android:clipToPadding="false" android:scrollbars="none">
+        <LinearLayout android:id="@+id/contentColumns" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingBottom="14dp" android:baselineAligned="false">
 
-    <!-- 圆角取景卡片 -->
-    <FrameLayout
-        android:id="@+id/previewCard"
-        android:layout_width="match_parent"
-        android:layout_height="280dp"
-        android:background="@drawable/card_preview"
-        android:elevation="2dp">
-
-        <ImageView
-            android:id="@+id/view"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:contentDescription="@string/app_name"
-            android:scaleType="centerCrop" />
-
-        <LinearLayout
-            android:id="@+id/placeholder"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:gravity="center_horizontal"
-            android:orientation="vertical">
-
-            <ImageView
-                android:layout_width="56dp"
-                android:layout_height="56dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_camera_big"
-                app:tint="@color/label_tertiary" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="开启摄像头，或选择一张照片"
-                android:textColor="@color/label_secondary"
-                android:textSize="15sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="画面只在本机处理，不会上传"
-                android:textColor="@color/label_tertiary"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <!-- 磨砂玻璃结果卡片 -->
-        <LinearLayout
-            android:id="@+id/resultCard"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom"
-            android:layout_margin="12dp"
-            android:background="@drawable/card_glass"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="14dp"
-            android:paddingTop="10dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="10dp"
-            android:visibility="invisible">
-
-            <TextView
-                android:id="@+id/topEmoji"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:includeFontPadding="false"
-                android:text="🙂"
-                android:textSize="38sp" />
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/topLabel"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="—"
-                    android:textColor="@color/label"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/topSub"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="等待检测人脸"
-                    android:textColor="@color/label_secondary"
-                    android:textSize="13sp" />
+            <LinearLayout android:id="@+id/captureColumn" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <FrameLayout android:id="@+id/previewCard" android:layout_width="match_parent" android:layout_height="290dp"
+                    android:background="@drawable/card_preview" android:clipToOutline="true">
+                    <androidx.camera.view.PreviewView android:id="@+id/cameraPreview" android:layout_width="match_parent"
+                        android:layout_height="match_parent" android:visibility="gone" android:contentDescription="相机预览"/>
+                    <ImageView android:id="@+id/view" android:layout_width="match_parent" android:layout_height="match_parent"
+                        android:scaleType="fitCenter" android:contentDescription="识别画面"/>
+                    <io.github.benjaminyy.fer.FaceOverlay android:id="@+id/faceOverlay" android:layout_width="match_parent"
+                        android:layout_height="match_parent" android:visibility="gone"/>
+                    <LinearLayout android:id="@+id/placeholder" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_gravity="center" android:gravity="center_horizontal" android:orientation="vertical">
+                        <ImageView android:layout_width="44dp" android:layout_height="44dp" android:src="@drawable/ic_camera_big"
+                            android:contentDescription="@null" app:tint="@color/label_tertiary"/>
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+                            android:text="记录此刻" android:textSize="17sp" android:textColor="@color/label_secondary"/>
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/resultCard" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_gravity="bottom" android:layout_margin="12dp" android:background="@drawable/card_glass"
+                        android:padding="14dp" android:gravity="center_vertical" android:orientation="horizontal" android:visibility="invisible">
+                        <TextView android:id="@+id/topEmoji" android:layout_width="40dp" android:layout_height="wrap_content" android:text="🙂"
+                            android:textSize="30sp" android:includeFontPadding="false"/>
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                            android:layout_marginStart="10dp" android:orientation="vertical">
+                            <TextView android:id="@+id/topLabel" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                                android:text="—" android:textColor="@color/label" android:textSize="21sp" android:textStyle="bold"/>
+                            <TextView android:id="@+id/topSub" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                                android:text="" android:textColor="@color/label_secondary" android:textSize="12sp"/>
+                        </LinearLayout>
+                        <TextView android:id="@+id/topConf" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:fontFeatureSettings="tnum" android:textColor="@color/label" android:textSize="27sp" android:textStyle="bold"/>
+                    </LinearLayout>
+                </FrameLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+                    android:background="@drawable/card_surface" android:orientation="vertical" android:padding="18dp">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="表情分布"
+                        android:textSize="16sp" android:textColor="@color/label" android:textStyle="bold" android:layout_marginBottom="8dp"/>
+                    <LinearLayout android:id="@+id/bars" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"/>
+                </LinearLayout>
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/topConf"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFeatureSettings="tnum"
-                android:text=""
-                android:textColor="@color/label"
-                android:textSize="28sp"
-                android:textStyle="bold" />
+            <LinearLayout android:id="@+id/insightsColumn" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+                    android:background="@drawable/card_surface" android:orientation="vertical" android:padding="18dp">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="情绪时间轴"
+                        android:textSize="16sp" android:textColor="@color/label" android:textStyle="bold"/>
+                    <LinearLayout android:id="@+id/timelineHolder" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"/>
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+                    android:background="@drawable/card_surface" android:orientation="vertical" android:padding="18dp">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="情绪画像"
+                        android:textSize="16sp" android:textColor="@color/label" android:textStyle="bold"/>
+                    <LinearLayout android:id="@+id/portraitHolder" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"/>
+                    <TextView android:id="@+id/portraitStats" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="暂无记录" android:textColor="@color/label_secondary" android:textSize="13sp" android:lineSpacingExtra="6dp"/>
+                </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
-    </FrameLayout>
+    </ScrollView>
 
-    <!-- 7 类情绪 -->
-    <LinearLayout
-        android:id="@+id/bars"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:background="@drawable/card_surface"
-        android:elevation="1dp"
-        android:orientation="vertical"
-        android:paddingStart="16dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="8dp" />
-
-    <!-- 底部控制条 -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:layout_marginTop="12dp"
-        android:background="@drawable/control_bar"
-        android:elevation="1dp"
-        android:orientation="horizontal"
-        android:padding="5dp">
-
-        <TextView
-            android:id="@+id/startBtn"
-            style="@style/ControlButton"
-            android:background="@drawable/control_primary"
-            android:drawableTop="@drawable/ic_play"
-            android:text="开启摄像头"
-            android:textColor="@color/on_accent"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/switchBtn"
-            style="@style/ControlButton"
-            android:layout_marginStart="5dp"
-            android:drawableTop="@drawable/ic_switch_camera"
-            android:text="切换镜头" />
-
-        <TextView
-            android:id="@+id/pickBtn"
-            style="@style/ControlButton"
-            android:layout_marginStart="5dp"
-            android:drawableTop="@drawable/ic_photo"
-            android:text="选择照片" />
+    <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="22dp"
+        android:gravity="center" android:textColor="@color/label_secondary" android:textSize="11sp" android:maxLines="1"/>
+    <LinearLayout android:id="@+id/controls" android:layout_width="match_parent" android:layout_height="80dp"
+        android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="4dp" android:paddingBottom="8dp" android:orientation="horizontal">
+        <TextView android:id="@+id/startBtn" style="@style/ControlButton" android:background="@drawable/control_primary"
+            android:drawableTop="@drawable/ic_play" android:text="开始" android:textColor="@color/on_accent" android:textStyle="bold"/>
+        <TextView android:id="@+id/switchBtn" style="@style/ControlButton" android:layout_marginStart="5dp"
+            android:drawableTop="@drawable/ic_switch_camera" android:text="镜头"/>
+        <TextView android:id="@+id/pickBtn" style="@style/ControlButton" android:layout_marginStart="5dp"
+            android:drawableTop="@drawable/ic_photo" android:text="照片"/>
+        <TextView android:id="@+id/screenshotBtn" style="@style/ControlButton" android:layout_marginStart="5dp"
+            android:drawableTop="@drawable/ic_snapshot" android:text="截图"/>
+        <TextView android:id="@+id/reportBtn" style="@style/ControlButton" android:layout_marginStart="5dp"
+            android:drawableTop="@drawable/ic_report" android:text="报告"/>
     </LinearLayout>
-
-    <LinearLayout android:layout_width="match_parent" android:layout_height="48dp" android:orientation="horizontal" android:layout_marginTop="10dp">
-        <TextView android:id="@+id/screenshotBtn" style="@style/ControlButton" android:text="截图保存" android:textColor="@color/accent" />
-        <TextView android:id="@+id/reportBtn" style="@style/ControlButton" android:layout_marginStart="10dp" android:text="查看 / 导出报告" android:textColor="@color/accent" />
-    </LinearLayout>
-    <TextView
-        android:id="@+id/status"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:layout_marginBottom="6dp"
-        android:ellipsize="end"
-        android:fontFeatureSettings="tnum"
-        android:gravity="center"
-        android:maxLines="1"
-        android:text=""
-        android:textColor="@color/label_tertiary"
-        android:textSize="11sp" />
-
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="12dp" android:background="@drawable/card_surface" android:padding="16dp">
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Emotion Timeline · 实时情绪时间轴" android:textColor="@color/label" android:textSize="16sp" android:textStyle="bold" />
-        <LinearLayout android:id="@+id/timelineHolder" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="每 0.5 秒采样 · 显示最近 90 秒 · 灰色为未检测到人脸" android:textColor="@color/label_secondary" android:textSize="11sp"/>
-    </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="12dp" android:layout_marginBottom="20dp" android:background="@drawable/card_surface" android:padding="16dp">
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Emotion Portrait · 七维情绪画像" android:textColor="@color/label" android:textSize="16sp" android:textStyle="bold" />
-        <LinearLayout android:id="@+id/portraitHolder" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
-        <TextView android:id="@+id/portraitStats" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/label" android:textSize="13sp" android:lineSpacingExtra="7dp"/>
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="画像描述本次画面的表情分布，置信度不等于情绪强度。多人时分析最大人脸；单张照片不计算稳定度。" android:textColor="@color/label_secondary" android:textSize="11sp"/>
-    </LinearLayout>
-    </LinearLayout>
-</ScrollView>
+</LinearLayout>
 

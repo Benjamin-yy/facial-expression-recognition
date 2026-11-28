@@ -15,34 +15,52 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
     data class Sample(val t: Float, val p: FloatArray?)
     data class Summary(val n: Int, val duration: Float, val means: FloatArray, val shares: FloatArray,
                        val confidence: Float, val switches: Int, val stability: Float?)
-    val started: String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date())
+    var started: String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date())
+        private set
     val samples = mutableListOf<Sample>()
+    private val sums = FloatArray(7)
+    private val counts = FloatArray(7)
+    private var validCount = 0
+    private var confidenceSum = 0f
+    private var switches = 0
+    private var deltaSum = 0f
+    private var pairCount = 0
+    private var previous: FloatArray? = null
+    private var cached: Summary? = null
+
     fun add(p: FloatArray?, now: Long, force: Boolean = false): Boolean {
         val t = (now - clock).coerceAtLeast(0) / 1000f
         if (!force && samples.isNotEmpty() && t - samples.last().t < .5f) return false
         require(p == null || (p.size == 7 && p.all { it.isFinite() && it >= 0 } && p.sum() > 0))
         val value = p?.let { a -> val sum = a.sum(); FloatArray(7) { a[it] / sum } }
         samples += Sample(t, value)
+        cached = null
+        if (value == null) { previous = null; return true }
+        validCount++
+        for (i in 0..6) sums[i] += value[i]
+        val top = value.indices.maxByOrNull { value[it] }!!
+        counts[top]++; confidenceSum += value[top]
+        previous?.let { q ->
+            if (q.indices.maxByOrNull { q[it] } != top) switches++
+            for (i in 0..6) deltaSum += abs(value[i] - q[i]) / 2f
+            pairCount++
+        }
+        previous = value
         return true
     }
     fun summary(): Summary {
-        val means = FloatArray(7); val counts = FloatArray(7)
-        var n = 0; var confidence = 0f; var switches = 0; var delta = 0f; var pairs = 0
-        var prev: FloatArray? = null
-        for (s in samples) {
-            val p = s.p
-            if (p == null) { prev = null; continue }
-            n++; for (i in 0..6) means[i] += p[i]
-            val top = p.indices.maxByOrNull { p[it] }!!; counts[top]++; confidence += p[top]
-            prev?.let { q ->
-                if (q.indices.maxByOrNull { q[it] } != top) switches++
-                delta += p.indices.sumOf { abs(p[it] - q[it]).toDouble() }.toFloat() / 2f; pairs++
-            }
-            prev = p
-        }
-        if (n > 0) for (i in 0..6) { means[i] = means[i] / n.toFloat(); counts[i] = counts[i] / n.toFloat() }
-        return Summary(n, samples.lastOrNull()?.t ?: 0f, means, counts, if (n > 0) confidence / n else 0f,
-            switches, if (pairs > 0) 1f - delta / pairs else null)
+        cached?.let { return it }
+        val n = validCount.toFloat().coerceAtLeast(1f)
+        return Summary(validCount, samples.lastOrNull()?.t ?: 0f,
+            FloatArray(7) { sums[it] / n }, FloatArray(7) { counts[it] / n },
+            confidenceSum / n, switches, if (pairCount > 0) 1f - deltaSum / pairCount else null
+        ).also { cached = it }
+    }
+    fun snapshot(): SessionLog {
+        val copy = SessionLog(mode, model, clock)
+        copy.started = started
+        for (s in samples) copy.add(s.p, clock + (s.t * 1000).roundToLong(), true)
+        return copy
     }
     fun json(): String {
         val s = summary()
@@ -53,7 +71,7 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
             .put("mean_confidence", s.confidence).put("switches", s.switches)
             .put("stability", s.stability ?: JSONObject.NULL)
             .put("timeline", JSONArray(samples.map { a -> JSONObject().put("t", a.t).put("p", a.p?.let { arr(it) } ?: JSONObject.NULL) }))
-            .put("note", "仅描述本次画面的表情分类；置信度不是情绪强度，不用于心理诊断。").toString(2)
+            .toString(2)
     }
     fun html(): String {
         val s = summary()
@@ -77,11 +95,11 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
         }.joinToString("")
         return """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EmoNexus 情绪画像</title>
             <style>body{background:#f3f4fa;color:#293047;font:16px system-ui,sans-serif;margin:0}main{max-width:900px;margin:auto;padding:28px}section{background:white;border-radius:24px;padding:24px;margin:18px 0}p,small{color:#80879d}.row{display:flex;gap:14px;margin:18px 0;align-items:center}.row span{width:45px}.row b{width:65px}.track{flex:1;background:#eeeef6;height:12px;border-radius:8px;overflow:hidden}.track i{display:block;height:100%;border-radius:8px}svg{max-width:100%}text{font:14px sans-serif;fill:#80879d}h1{font-size:32px}@media print{section{break-inside:avoid}}</style>
-            <main><small>EmoNexus · SESSION INSIGHT · v2.1</small><h1>你的本次情绪画像</h1><p>${esc(started)} · ${esc(model)} · ${esc(mode)}</p>
+            <main><small>EmoNexus · 情绪画像</small><h1>你的本次情绪画像</h1><p>${esc(started)} · ${esc(model)} · ${esc(mode)}</p>
             <section><b>有效采样 ${s.n} 次</b><p>观察时长 ${"%.1f".format(Locale.ROOT,s.duration)} 秒 · 平均分类置信度 ${pct(s.confidence)}</p><p>类别切换 ${s.switches} 次 · 相邻预测稳定度 ${s.stability?.let { pct(it) } ?: "样本不足"}</p></section>
             <section><h2>七维表情分布</h2><svg width='360' height='330' viewBox='0 0 360 330'>$axes<polygon points='$points' fill='#8381cc55' stroke='#7875c8' stroke-width='2'/></svg>$bars<p>雷达与条形图为各类别平均预测概率。</p></section>
-            <section><h2>Emotion Timeline · 时间轴</h2><svg width='100%' viewBox='0 0 960 45'>$timeline</svg><p>0 秒 → ${"%.1f".format(Locale.ROOT,s.duration)} 秒 · 每 0.5 秒采样 · 灰色为未检测到人脸</p><p>稳定度 = 1 − 相邻有效概率分布的平均总变差距离；单张照片不计算稳定度。</p></section>
-            <p>仅描述本次画面的表情分类。置信度不是情绪强度，不用于人格推断或心理诊断。画面和报告均在本机处理。</p></main></html>""".trimIndent()
+            <section><h2>Emotion Timeline · 时间轴</h2><svg width='100%' viewBox='0 0 960 45'>$timeline</svg><p>0 秒 → ${"%.1f".format(Locale.ROOT,s.duration)} 秒 · 每 0.5 秒采样 · 灰色为未检测到人脸</p></section>
+            </main></html>""".trimIndent()
     }
 }
 
@@ -115,7 +133,8 @@ object EmotionArt {
         val start=if(recent)max(0f,end-90f)else 0f;val span=max(10f,end-start)
         val paint=Paint(Paint.ANTI_ALIAS_FLAG)
         paint.color=Color.rgb(239,240,246);c.drawRoundRect(rect,8f,8f,paint)
-        for(s in samples){if(s.t<start)continue;val x=rect.left+(s.t-start)/span*rect.width()
+        val visible = if (recent) samples.asReversed() else samples
+        for(s in visible){if(s.t<start)break;val x=rect.left+(s.t-start)/span*rect.width()
             paint.color=s.p?.let { p -> COLORS[p.indices.maxByOrNull{p[it]}!!] } ?: Color.rgb(220,223,232)
             c.drawRect(x,rect.top,min(rect.right,x+max(2f,.5f/span*rect.width())),rect.bottom,paint)}
         text(c,"${start.toInt()}s",rect.left,rect.bottom+25,18f,muted)
@@ -123,7 +142,7 @@ object EmotionArt {
     }
     fun report(log: SessionLog, frame: Bitmap?): Bitmap {
         val out=Bitmap.createBitmap(1080,1600,Bitmap.Config.ARGB_8888);val c=Canvas(out);c.drawColor(Color.rgb(245,246,251))
-        text(c,"EmoNexus · 灵犀 2.1",48f,75f,38f);text(c,log.started+" · "+log.model,48f,115f,22f,muted)
+        text(c,"灵犀EmoNexus",48f,75f,38f);text(c,log.started+" · "+log.model,48f,115f,22f,muted)
         if(frame!=null){val scale=min(984f/frame.width,410f/frame.height);val w=frame.width*scale;val h=frame.height*scale
             c.drawBitmap(frame,null,RectF((1080-w)/2,145f,(1080+w)/2,145f+h),Paint(Paint.FILTER_BITMAP_FLAG))}
         val s=log.summary();text(c,"七维情绪画像",48f,610f,30f)
@@ -137,7 +156,7 @@ object EmotionArt {
         text(c,"有效采样 ${s.n} 次  ·  观察时长 ${"%.1f".format(Locale.ROOT,s.duration)} 秒",48f,1355f,27f)
         text(c,"平均分类置信度 ${"%.1f%%".format(Locale.ROOT,s.confidence*100)}  ·  类别切换 ${s.switches} 次",48f,1405f,27f)
         text(c,"相邻预测稳定度 ${s.stability?.let { "%.1f%%".format(Locale.ROOT,it*100) } ?: "样本不足"}",48f,1455f,27f)
-        text(c,"仅描述本次画面；置信度不是情绪强度，不用于心理诊断。",48f,1525f,21f,muted)
+
         return out
     }
 }

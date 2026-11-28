@@ -16,6 +16,10 @@ class EmotionSession:
         self.clock = time.monotonic()
         self.samples = []
         self.last = -1.0
+        self._sums, self._counts = [0.0]*7, [0]*7
+        self._valid = self._switches = self._pairs = 0
+        self._confidence = self._delta = 0.0
+        self._previous = self._cached = None
 
     def add(self, probs, timestamp=None, force=False):
         t = time.monotonic() - self.clock if timestamp is None else float(timestamp)
@@ -30,33 +34,37 @@ class EmotionSession:
             total = sum(p); p = [v / total for v in p]
         self.samples.append(dict(t=round(t, 3), p=p))
         self.last = t
+        self._cached = None
+        if p is None:
+            self._previous = None
+            return True
+        self._valid += 1
+        for i in range(7): self._sums[i] += p[i]
+        top = max(range(7), key=p.__getitem__)
+        self._counts[top] += 1
+        self._confidence += p[top]
+        if self._previous is not None:
+            self._switches += int(max(range(7), key=self._previous.__getitem__) != top)
+            self._delta += sum(abs(p[i]-self._previous[i]) for i in range(7))/2
+            self._pairs += 1
+        self._previous = p
         return True
 
     def summary(self):
-        valid = [s for s in self.samples if s["p"] is not None]
-        n = len(valid)
-        means = [sum(s["p"][i] for s in valid) / n if n else 0 for i in range(7)]
-        tops = [max(range(7), key=lambda i:s["p"][i]) for s in valid]
-        confidence = sum(max(s["p"]) for s in valid) / n if n else 0
-        # Missing-face observations interrupt transitions; reconnecting is not a switch.
-        switches, prev, deltas = 0, None, []
-        for s in self.samples:
-            p = s["p"]
-            if p is None: prev = None; continue
-            if prev is not None:
-                if max(range(7), key=lambda i:prev[i]) != max(range(7), key=lambda i:p[i]): switches += 1
-                deltas.append(sum(abs(p[i]-prev[i]) for i in range(7))/2)
-            prev = p
-        return dict(samples=n, observations=len(self.samples), duration=self.samples[-1]["t"] if self.samples else 0,
-                    means=means, shares=[tops.count(i)/n if n else 0 for i in range(7)],
-                    confidence=confidence, switches=switches,
-                    stability=(1-sum(deltas)/len(deltas)) if deltas else None,
-                    dominant=CLASSES[max(range(7), key=lambda i:means[i])] if n else None)
+        if self._cached is not None: return self._cached
+        n = self._valid
+        means = [v/n if n else 0 for v in self._sums]
+        self._cached = dict(samples=n, observations=len(self.samples),
+            duration=self.samples[-1]["t"] if self.samples else 0,
+            means=means, shares=[v/n if n else 0 for v in self._counts],
+            confidence=self._confidence/n if n else 0, switches=self._switches,
+            stability=1-self._delta/self._pairs if self._pairs else None,
+            dominant=CLASSES[max(range(7),key=means.__getitem__)] if n else None)
+        return self._cached
 
     def payload(self):
         return dict(version="2.1", started=self.started, mode=self.mode, model=self.model,
-                    classes=CLASSES, summary=self.summary(), timeline=self.samples,
-                    note="表情分类结果，仅描述本次画面；置信度不是情绪强度，也不用于心理诊断。")
+                    classes=CLASSES, summary=self.summary(), timeline=self.samples)
 
     def html_report(self):
         s = self.summary()
@@ -80,8 +88,8 @@ class EmotionSession:
         stability = f'{s["stability"]:.1%}' if s["stability"] is not None else "样本不足"
         return f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EmoNexus 情绪画像</title>
 <style>body{{margin:0;background:#f3f4fa;color:#252c43;font-family:system-ui,"Microsoft YaHei",sans-serif}}main{{max-width:980px;margin:40px auto;padding:24px}}section{{background:white;border-radius:24px;padding:28px;margin:18px 0}}h1{{font-size:36px;margin:10px 0}}h2{{font-size:20px}}p,small{{color:#70788f}}.grid{{display:flex;flex-wrap:wrap;gap:30px}}.metric{{min-width:160px}}.metric b{{display:block;font-size:27px;color:#6260bb}}.row{{display:flex;align-items:center;gap:14px;margin:16px 0}}.row span{{width:45px}}.row b{{width:62px}}.track{{flex:1;height:12px;background:#f0f1f6;border-radius:9px;overflow:hidden}}.track div{{height:100%;border-radius:9px}}svg{{max-width:100%}}text{{font-size:14px;fill:#70788f}}@media print{{body{{background:white}}main{{margin:0}}section{{break-inside:avoid}}}}</style>
-<main><small>EmoNexus · SESSION INSIGHT · v2.1</small><h1>你的本次情绪画像</h1><p>{html.escape(self.started)} · {html.escape(self.mode)} · {html.escape(self.model)}</p>
+<main><small>EmoNexus · 情绪画像</small><h1>你的本次情绪画像</h1><p>{html.escape(self.started)} · {html.escape(self.mode)} · {html.escape(self.model)}</p>
 <section class="grid"><div class="metric">主要表情<b>{top}</b></div><div class="metric">有效采样<b>{s["samples"]}</b></div><div class="metric">平均分类置信度<b>{s["confidence"]:.1%}</b></div><div class="metric">观察时长<b>{s["duration"]:.1f} 秒</b></div></section>
-<section><h2>七维表情分布</h2><div class="grid"><svg width="360" height="330" viewBox="0 0 360 330">{''.join(axes)}<polygon points="{' '.join(radar)}" fill="#8381cc55" stroke="#7875c8" stroke-width="2"/></svg><div style="flex:1;min-width:260px">{bars}</div></div><p>雷达与条形图为各类别平均预测概率，不能解读为人格特征。</p></section>
-<section><h2>Emotion Timeline · 表情时间轴</h2><svg viewBox="0 0 960 48" width="100%">{''.join(timeline)}</svg><p>0 秒 → {s["duration"]:.1f} 秒 · 每 0.5 秒采样 · 灰色表示未检测到人脸</p><p>类别切换 {s["switches"]} 次 · 相邻预测稳定度 {stability}</p><small>稳定度 = 1 − 相邻有效概率分布的平均总变差距离；单张照片不计算稳定度。</small></section>
-<p>表情分类结果仅描述本次画面；置信度不是情绪强度，不用于心理诊断。画面与报告均在本机处理。</p></main></html>'''
+<section><h2>七维表情分布</h2><div class="grid"><svg width="360" height="330" viewBox="0 0 360 330">{''.join(axes)}<polygon points="{' '.join(radar)}" fill="#8381cc55" stroke="#7875c8" stroke-width="2"/></svg><div style="flex:1;min-width:260px">{bars}</div></div></section>
+<section><h2>Emotion Timeline · 表情时间轴</h2><svg viewBox="0 0 960 48" width="100%">{''.join(timeline)}</svg><p>0 秒 → {s["duration"]:.1f} 秒 · 每 0.5 秒采样 · 灰色表示未检测到人脸</p><p>类别切换 {s["switches"]} 次 · 相邻预测稳定度 {stability}</p></section>
+</main></html>'''

@@ -30,12 +30,16 @@ android {
     kotlinOptions { jvmTarget = "17" }
 
     androidResources { noCompress += listOf("onnx") }
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
+    }
     packaging { jniLibs { useLegacyPackaging = true } }
 }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.13")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.core:core-splashscreen:1.0.1")
@@ -44,8 +48,18 @@ dependencies {
     implementation("androidx.camera:camera-core:$camerax")
     implementation("androidx.camera:camera-camera2:$camerax")
     implementation("androidx.camera:camera-lifecycle:$camerax")
+    implementation("androidx.camera:camera-view:$camerax")
     // ML Kit 人脸检测（模型打包在 APK 内，不依赖 Google Play 服务）
     implementation("com.google.mlkit:face-detection:16.1.7")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+}
+
+tasks.register("signingPath") {
+    doLast { println("SIGNING_FILE=" + android.signingConfigs.getByName("debug").storeFile!!.absolutePath) }
+}
+
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    maxHeapSize = "1536m"
+    testLogging.showStandardStreams = true
 }
 

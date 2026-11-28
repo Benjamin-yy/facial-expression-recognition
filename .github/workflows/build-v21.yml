@@ -81,12 +81,12 @@ jobs:
           Get-Content -Encoding UTF8 packaged-selftest.txt
           if ($p.ExitCode -ne 0) { throw 'Packaged self-test failed' }
           if (-not (Select-String -Path packaged-selftest.txt -Pattern 'SELFTEST OK' -Quiet)) { throw 'No self-test success marker' }
-          Compress-Archive -Path apps/windows/dist/EmoNexus -DestinationPath EmoNexus-v2.1-Windows-x64.zip
+          Compress-Archive -Path apps/windows/dist/EmoNexus -DestinationPath EmoNexus-Windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: v21-windows
           path: |
-            EmoNexus-v2.1-Windows-x64.zip
+            EmoNexus-Windows-x64.zip
             source-selftest.txt
             packaged-selftest.txt
             ui-validation/
@@ -104,11 +104,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Locate development signing identity
+        id: signing
+        working-directory: apps/android
+        run: |
+          signing_file=$(gradle -q :app:signingPath --no-daemon | sed -n 's/^SIGNING_FILE=//p' | tail -1)
+          test -n "$signing_file"
+          echo "path=$signing_file" >> "$GITHUB_OUTPUT"
       - name: Restore development signing identity
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: emonexus-v21-development-signing-v1
+          path: ${{ steps.signing.outputs.path }}
+          key: emonexus-v21-stable-development-signing-v2
       - uses: actions/download-artifact@v4
         with:
           name: v21-models
@@ -120,8 +127,8 @@ jobs:
           VERSION_CODE: ${{ github.run_number }}
         run: |
           gradle testReleaseUnitTest assembleRelease lintRelease --no-daemon --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk ../../EmoNexus-v2.1-Android.apk
-          unzip -l ../../EmoNexus-v2.1-Android.apk | grep 'assets/model/'
+          cp app/build/outputs/apk/release/app-release.apk ../../EmoNexus-Android.apk
+          unzip -l ../../EmoNexus-Android.apk | grep 'assets/model/'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -132,7 +139,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: v21-android
-          path: EmoNexus-v2.1-Android.apk
+          path: EmoNexus-Android.apk
 
   release:
     if: github.ref == 'refs/heads/main'
@@ -148,25 +155,9 @@ jobs:
         with:
           name: v21-android
           path: out
-      - uses: actions/download-artifact@v4
-        with:
-          name: v21-models
-          path: release-models
-      - name: Package model and verification files
-        run: |
-          cd release-models && zip -r ../out/EmoNexus-v2.1-Models.zip .
-          cd ..
-          zip -r out/EmoNexus-v2.1-Validation.zip out/ui-validation out/source-selftest.txt out/packaged-selftest.txt
-          cp apps/v21/USAGE.md out/EmoNexus-v2.1-USAGE.md
-          cp apps/v21/MODEL_SELECTION.md out/EmoNexus-v2.1-MODEL_SELECTION.md
-          cd out && sha256sum *.zip *.apk > SHA256SUMS.txt
-      - name: Publish only v2.1 assets
+      - name: Publish application packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v2.1 >/dev/null 2>&1; then
-            gh release upload v2.1 out/*.zip out/*.apk out/*.md out/SHA256SUMS.txt --clobber
-            gh release edit v2.1 --notes-file apps/v21/RELEASE_NOTES.md --latest
-          else
-            gh release create v2.1 out/*.zip out/*.apk out/*.md out/SHA256SUMS.txt --target "$GITHUB_SHA" --title 'EmoNexus（灵犀）v2.1' --notes-file apps/v21/RELEASE_NOTES.md --latest
-          fi
+          gh release upload v2.1 out/EmoNexus-Android.apk out/EmoNexus-Windows-x64.zip --clobber
+          gh release edit v2.1 --notes-file apps/v21/RELEASE_NOTES.md --latest
