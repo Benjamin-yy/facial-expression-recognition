@@ -45,7 +45,7 @@ async function init() {
     if (cfg && cfg.inputs) INPUTS = cfg.inputs;
     const show = (t) => { status.textContent = t; };
     show("正在下载表情模型…");
-    const modelBuf = fetchWithProgress("model/emotion.onnx", (r, t) => {
+    const modelBuf = fetchWithProgress("model/emotion.onnx?v=kb0", (r, t) => {
       show(`正在下载表情模型… ${(r / 1048576).toFixed(1)}${t && r <= t ? " / " + (t / 1048576).toFixed(1) : ""} MB`);
     });
     const vision = FilesetResolver.forVisionTasks(new URL("vendor/mediapipe/wasm", location.href).href);

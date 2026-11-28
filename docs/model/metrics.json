@@ -1,7 +1,7 @@
 {
- "test_acc": 0.8245,
+ "test_acc": 0.8326,
  "test_count": 9440,
- "macro_f1": 0.7767,
+ "macro_f1": 0.7841,
  "classes": [
   "happy",
   "sad",
@@ -12,13 +12,13 @@
   "contempt"
  ],
  "per_class": {
-  "happy": 0.9475,
-  "sad": 0.8201,
-  "anger": 0.7483,
-  "fear": 0.6493,
-  "surprise": 0.7773,
-  "disgust": 0.7177,
-  "contempt": 0.8169
+  "happy": 0.9596,
+  "sad": 0.8008,
+  "anger": 0.7413,
+  "fear": 0.6878,
+  "surprise": 0.7959,
+  "disgust": 0.7204,
+  "contempt": 0.8451
  },
  "by_source": {
   "affectnet": {

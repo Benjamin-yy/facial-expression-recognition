@@ -5,10 +5,10 @@
 ## 本地应用下载（比网页更快）
 | 平台 | 下载 | 说明 |
 |---|---|---|
-| Windows 10/11（64 位） | [FER-Windows-x64.zip](https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v1.0/FER-Windows-x64.zip) | 解压后双击 `FER-Desktop.exe`；支持摄像头实时识别和上传图片；有独显/核显时自动用 DirectML 加速 |
-| Android 7.0+ | [FER-Android.apk](https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v1.0/FER-Android.apk) | 允许“安装未知来源应用”后安装；前/后摄像头切换，也可选择相册照片 |
+| Windows 10/11（64 位） | [FER-Windows-x64.zip](https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.0/FER-Windows-x64.zip) | 解压后双击 `FER-Desktop.exe`；支持摄像头实时识别和上传图片；有独显/核显时自动用 DirectML 加速 |
+| Android 7.0+ | [FER-Android.apk](https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.0/FER-Android.apk) | 允许“安装未知来源应用”后安装；前/后摄像头切换，也可选择相册照片 |
 
-全部版本见 [Releases](https://github.com/Benjamin-yy/facial-expression-recognition/releases/tag/v1.0)。识别都在本机完成，画面不上传。
+全部版本见 [Releases](https://github.com/Benjamin-yy/facial-expression-recognition/releases)。识别都在本机完成，画面不上传。
 
 - Windows 版：Python + Tkinter 界面，OpenCV YuNet 人脸检测，ONNX Runtime（DirectML，失败自动回退 CPU）推理；代码在 `apps/windows/`。
 - Android 版：Kotlin + CameraX，ML Kit 人脸检测（模型内置，不依赖 Google Play 服务），ONNX Runtime Android（CPU）推理；代码在 `apps/android/`。
@@ -29,14 +29,15 @@ AffectNet（多个 HF 镜像合并）+ RAF-DB + FER+ + ExpW，去掉 neutral，�
 
 ## 模型与训练
 - HSEmotion EfficientNet-B0（enet_b0_8_va_mtl），输入 224×224，ImageNet 归一化
-- 冻结前部，微调最后 2 个 stage + 新 7 类头；AdamW，label smoothing 0.1，类别加权，特征遮挡增强
+- v2.0：Kaggle 双 T4 全量微调整个网络 15 轮（AdamW + OneCycle，label smoothing 0.1，类别加权，随机裁剪/旋转/颜色抖动/随机擦除增强，EMA 权重，取验证集最好的第 13 轮）
 - 推理：原图 + 水平翻转取平均（已写进 ONNX 图）
 - ONNX 约 8 MB（权重 fp16 存储，fp32 计算）
 
 ## 结果（去重后的 7 类测试集，9,440 张）
 | | 准确率 | 宏 F1 |
 |---|---|---|
-| 新模型 | **82.5%** | **0.777** |
+| v2.0（全量微调） | **83.3%** | **0.784** |
+| v1.0（只微调后两段） | 82.5% | 0.777 |
 | 旧模型（MobileNetV3-Small，同口径） | 73.3% | 0.661 |
 
 分来源：AffectNet 77.7%，RAF-DB 90.8%，FER+ 89.4%，ExpW 50.8%。
