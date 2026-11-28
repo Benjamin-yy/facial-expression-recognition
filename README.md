@@ -1,12 +1,14 @@
-# 实时面部表情识别（7 类）
+# EmoNexus（灵犀 · 情感感知）
+
+基于端侧人工智能的实时情感感知系统：7 类情绪（开心、悲伤、生气、恐惧、惊讶、厌恶、轻蔑），电脑 / 手机 / 网页本地运行。
 
 在线体验：https://benjamin-yy.github.io/facial-expression-recognition/ （电脑或手机浏览器打开，允许摄像头即可；也可上传图片）
 
 ## 本地应用下载（比网页更快）
 | 平台 | 下载 | 说明 |
 |---|---|---|
-| Windows 10/11（64 位） | [FER-Windows-x64.zip](https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.0/FER-Windows-x64.zip) | 解压后双击 `FER-Desktop.exe`；支持摄像头实时识别和上传图片；有独显/核显时自动用 DirectML 加速 |
-| Android 7.0+ | [FER-Android.apk](https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.0/FER-Android.apk) | 允许“安装未知来源应用”后安装；前/后摄像头切换，也可选择相册照片 |
+| Windows 10/11（64 位） | [EmoNexus-Windows-x64.zip](https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.0/EmoNexus-Windows-x64.zip) | 解压后双击 `EmoNexus.exe`；支持摄像头实时识别和上传图片；有独显/核显时自动用 DirectML 加速 |
+| Android 7.0+ | [EmoNexus-Android.apk](https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.0/EmoNexus-Android.apk) | 允许“安装未知来源应用”后安装；前/后摄像头切换，也可选择相册照片 |
 
 全部版本见 [Releases](https://github.com/Benjamin-yy/facial-expression-recognition/releases)。识别都在本机完成，画面不上传。
 

@@ -47,7 +47,7 @@ jobs:
       - name: PyInstaller
         working-directory: apps/windows
         run: >
-          pyinstaller --noconfirm --clean --windowed --name FER-Desktop
+          pyinstaller --noconfirm --clean --windowed --name EmoNexus
           --add-data "assets;assets"
           --exclude-module matplotlib --exclude-module scipy --exclude-module pandas
           --exclude-module IPython --exclude-module pytest --exclude-module setuptools
@@ -58,17 +58,17 @@ jobs:
         working-directory: apps/windows
         run: |
           set -e
-          D=dist/FER-Desktop
+          D=dist/EmoNexus
           cp -r model "$D/model"
           # 摄像头走 DirectShow/MSMF，不需要 FFmpeg 视频插件（约 25 MB）
           find "$D" -iname "opencv_videoio_ffmpeg*.dll" -print -delete || true
           cat > "$D/使用说明.txt" <<'TXT'
-          实时面部表情识别 · Windows 版
-          1. 双击 FER-Desktop.exe 运行（首次运行如被 SmartScreen 拦截，点“更多信息”→“仍要运行”）。
+          EmoNexus（灵犀）—— 基于端侧人工智能的实时情感感知系统 · Windows 版
+          1. 双击 EmoNexus.exe 运行（首次运行如被 SmartScreen 拦截，点“更多信息”→“仍要运行”）。
           2. 点“开启摄像头”实时识别，或点“上传图片”识别照片。画面只在本机处理，不会上传。
           3. 换模型：用新的 emotion.onnx 和 config.json 替换 model 文件夹里的同名文件即可，无需重新打包。
           TXT
-          ./$D/FER-Desktop.exe --selftest selftest.txt &
+          ./$D/EmoNexus.exe --selftest selftest.txt &
           pid=$!
           wait $pid || true
           cat selftest.txt
@@ -79,12 +79,12 @@ jobs:
         shell: pwsh
         working-directory: apps/windows/dist
         run: |
-          Compress-Archive -Path FER-Desktop -DestinationPath ../../../FER-Windows-x64.zip -CompressionLevel Optimal
-          Get-Item ../../../FER-Windows-x64.zip | Select-Object Name, Length
+          Compress-Archive -Path EmoNexus -DestinationPath ../../../EmoNexus-Windows-x64.zip -CompressionLevel Optimal
+          Get-Item ../../../EmoNexus-Windows-x64.zip | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: FER-Windows-x64.zip
+          path: EmoNexus-Windows-x64.zip
 
   android:
     runs-on: ubuntu-latest
@@ -106,13 +106,13 @@ jobs:
         run: |
           export VERSION_NAME="${TAG#v}"
           gradle assembleRelease --no-daemon --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk ../../FER-Android.apk
-          ls -la ../../FER-Android.apk
-          unzip -l ../../FER-Android.apk | grep -E "lib/|assets/model" || true
+          cp app/build/outputs/apk/release/app-release.apk ../../EmoNexus-Android.apk
+          ls -la ../../EmoNexus-Android.apk
+          unzip -l ../../EmoNexus-Android.apk | grep -E "lib/|assets/model" || true
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: FER-Android.apk
+          path: EmoNexus-Android.apk
 
   release:
     needs: [windows, android]
@@ -128,12 +128,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -la out
-          NOTES="实时面部表情识别（7 类）本地应用：
-          - FER-Windows-x64.zip：Windows 10/11 64 位，解压后双击 FER-Desktop.exe
-          - FER-Android.apk：Android 7.0 及以上（arm64 / armv7）
+          NOTES="EmoNexus（灵犀）—— 基于端侧人工智能的实时情感感知系统（7 类情绪，本地离线运行）：
+          - EmoNexus-Windows-x64.zip：Windows 10/11 64 位，解压后双击 EmoNexus.exe
+          - EmoNexus-Android.apk：Android 7.0 及以上（arm64 / armv7）
           识别全部在本机完成，画面不上传。"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" out/FER-Windows-x64.zip out/FER-Android.apk --clobber
+            gh release upload "$TAG" out/EmoNexus-Windows-x64.zip out/EmoNexus-Android.apk --clobber
           else
-            gh release create "$TAG" out/FER-Windows-x64.zip out/FER-Android.apk --target "$GITHUB_SHA" --title "表情识别应用 $TAG" --notes "$NOTES"
+            gh release create "$TAG" out/EmoNexus-Windows-x64.zip out/EmoNexus-Android.apk --target "$GITHUB_SHA" --title "EmoNexus（灵犀）$TAG" --notes "$NOTES"
           fi

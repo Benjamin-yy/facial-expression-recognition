@@ -1,7 +1,7 @@
 """实时面部表情识别 · Windows 桌面版（Tkinter + OpenCV + ONNX Runtime）
 
 目录结构（打包后）：
-  FER-Desktop.exe
+  EmoNexus.exe
   model/emotion.onnx, model/config.json     ← 换模型只替换这两个文件
   _internal/...                             ← 运行库（含 YuNet 人脸检测模型）
 """
@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 import fer_core
 
-APP_TITLE = "实时面部表情识别"
+APP_TITLE = "EmoNexus（灵犀）—— 基于端侧人工智能的实时情感感知系统"
 TARGET_FPS = 18          # 摄像头处理帧率上限
 SMOOTH = 0.6             # 概率指数平滑，与网页版一致
 VIEW_W, VIEW_H = 720, 540

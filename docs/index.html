@@ -3,17 +3,18 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>实时面部表情识别 · Facial Expression Recognition</title>
+<title>EmoNexus（灵犀）· 实时情感感知系统</title>
 <meta name="description" content="在浏览器中调用摄像头，实时识别 7 种面部表情。模型基于 HSEmotion（AffectNet 预训练），在 AffectNet + RAF-DB + FER+ + ExpW 上微调，完全本地运行，视频不上传。" />
-<link rel="stylesheet" href="style.css?v=kb0" />
+<link rel="stylesheet" href="style.css?v=kb0n" />
 </head>
 <body>
 <header>
-  <h1>实时面部表情识别</h1>
+  <h1>EmoNexus · 灵犀</h1>
+  <p class="subtitle">基于端侧人工智能的实时情感感知系统</p>
   <p class="sub">7 类表情 · 浏览器本地推理 · 画面不会上传到任何服务器</p>
   <p class="downloads">网页太慢？下载本地应用：
-    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.0/FER-Windows-x64.zip">Windows 版（zip）</a>
-    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.0/FER-Android.apk">Android 版（APK）</a>
+    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.0/EmoNexus-Windows-x64.zip">Windows 版（zip）</a>
+    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.0/EmoNexus-Android.apk">Android 版（APK）</a>
     <a class="dl-more" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases" target="_blank" rel="noopener">全部版本</a></p>
 </header>
 
@@ -60,6 +61,6 @@
 <link rel="preload" href="vendor/ort/ort-wasm-simd-threaded.wasm" as="fetch" type="application/wasm" crossorigin />
 <script src="coi-serviceworker.min.js"></script>
 <script src="vendor/ort/ort.wasm.min.js"></script>
-<script type="module" src="app.js?v=kb0"></script>
+<script type="module" src="app.js?v=kb0n"></script>
 </body>
 </html>
