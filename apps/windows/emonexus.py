@@ -187,9 +187,12 @@ class App:
             style.theme_use("clam")
         except Exception:
             pass
-        style.configure("E.TNotebook", background=c["bg"], borderwidth=0, tabmargins=0)
-        style.configure("E.TNotebook.Tab", padding=(14, 7), background=c["card2"], foreground=c["muted"], borderwidth=0, font=(FONT, 10))
-        style.map("E.TNotebook.Tab", background=[("selected", c["card"])], foreground=[("selected", c["ink"])])
+        style.configure("E.TNotebook", background=c["bg"], borderwidth=0, tabmargins=0, bordercolor=c["bg"],
+                        lightcolor=c["bg"], darkcolor=c["bg"])
+        style.configure("E.TNotebook.Tab", padding=(16, 7), background=c["card2"], foreground=c["muted"], borderwidth=0,
+                        font=(FONT, 10), bordercolor=c["bg"], lightcolor=c["card2"], darkcolor=c["card2"], focuscolor=c["card"])
+        style.map("E.TNotebook.Tab", background=[("selected", c["card"])], foreground=[("selected", c["ink"])],
+                  lightcolor=[("selected", c["card"])], darkcolor=[("selected", c["card"])])
         style.configure("E.TCombobox", fieldbackground=c["card"], background=c["card2"], foreground=c["ink"])
 
         header = tk.Frame(r, bg=c["bg"])
@@ -205,7 +208,7 @@ class App:
         tk.Label(header, text="  EmoNexus · 端侧实时情感感知", font=(FONT, 10), fg=c["muted"], bg=c["bg"]).pack(side="left", pady=(8, 0))
         self.button(header, "设置", self.open_settings).pack(side="right", padx=(6, 0))
         self.button(header, "历史", self.open_history).pack(side="right", padx=(6, 0))
-        self.button(header, "☾" if not self.dark else "☀", self.toggle_theme).pack(side="right", padx=(6, 0))
+        self.button(header, "深色" if not self.dark else "浅色", self.toggle_theme).pack(side="right", padx=(6, 0))
         seg = tk.Frame(header, bg=c["card2"])
         seg.pack(side="right", padx=8)
         self.seg_buttons = {}
@@ -752,7 +755,7 @@ class App:
     def portrait_image(self):
         c = THEMES["light"]
         s = self.session.summary()
-        img = Image.new("RGB", (1080, 1240), c["bg"])
+        img = Image.new("RGB", (1080, 1300), c["bg"])
         d = ImageDraw.Draw(img)
         d.text((48, 36), "灵犀 EmoNexus · 情绪画像", font=load_font(38, True), fill=hex_rgb(c["ink"]))
         d.text((48, 92), self.session.started.replace("T", " ") + " · " + self.session.model, font=load_font(20), fill=hex_rgb(c["muted"]))
@@ -790,7 +793,7 @@ class App:
         if cur:
             lines.append(cur)
         for j, line in enumerate(lines[:6]):
-            d.text((48, 1050 + j * 30), line, font=f, fill=hex_rgb(c["ink"]))
+            d.text((48, 1092 + j * 32), line, font=f, fill=hex_rgb(c["ink"]))
         return img
 
     def finish_session(self):
@@ -998,7 +1001,7 @@ def ui_smoke(folder):
     app.draw_portrait()
     root.update()
     assert app.head.cget("text") == "平静", app.head.cget("text")
-    for width, height in [(900, 600), (1100, 700), (1360, 880)]:
+    for width, height in [(900, 600), (1000, 700)]:
         root.geometry(f"{width}x{height}+20+20")
         root.update()
         app.fit_layout()
@@ -1011,7 +1014,7 @@ def ui_smoke(folder):
     (folder / "synthetic-report.html").write_text(app.session.html_report(), encoding="utf-8")
     try:
         from PIL import ImageGrab
-        root.geometry("1280x800+20+20")
+        root.geometry("1000x700+0+0")
         root.update()
         time.sleep(0.3)
         root.update()
