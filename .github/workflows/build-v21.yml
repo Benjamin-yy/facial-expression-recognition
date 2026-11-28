@@ -3,6 +3,7 @@ name: Build and release EmoNexus v2.1
 on:
   push:
     branches: [release/v2.1]
+    paths: ['apps/**']
   workflow_dispatch:
 
 permissions:
@@ -149,11 +150,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: v21-models
-          path: models
+          path: release-models
       - name: Package model and verification files
         run: |
-          cd models && zip -r ../out/EmoNexus-v2.1-Models.zip .
+          cd release-models && zip -r ../out/EmoNexus-v2.1-Models.zip .
           cd ..
+          zip -r out/EmoNexus-v2.1-Validation.zip out/ui-validation out/source-selftest.txt out/packaged-selftest.txt
           cp apps/v21/USAGE.md out/EmoNexus-v2.1-USAGE.md
           cp apps/v21/MODEL_SELECTION.md out/EmoNexus-v2.1-MODEL_SELECTION.md
           cd out && sha256sum *.zip *.apk > SHA256SUMS.txt
@@ -162,8 +164,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view v2.1 >/dev/null 2>&1; then
-            gh release upload v2.1 out/* --clobber
+            gh release upload v2.1 out/*.zip out/*.apk out/*.md out/SHA256SUMS.txt --clobber
             gh release edit v2.1 --notes-file apps/v21/RELEASE_NOTES.md --latest
           else
-            gh release create v2.1 out/* --target "$GITHUB_SHA" --title 'EmoNexus（灵犀）v2.1' --notes-file apps/v21/RELEASE_NOTES.md --latest
+            gh release create v2.1 out/*.zip out/*.apk out/*.md out/SHA256SUMS.txt --target "$GITHUB_SHA" --title 'EmoNexus（灵犀）v2.1' --notes-file apps/v21/RELEASE_NOTES.md --latest
           fi

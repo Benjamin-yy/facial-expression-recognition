@@ -1,0 +1,70 @@
+name: Publish verified EmoNexus v2.1 packages
+
+on:
+  push:
+    branches: [release/v2.1]
+    paths: ['.github/workflows/publish-v21.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERIFIED_RUN: '46137225407'
+      VERIFIED_SHA: '8e129b6ff6ee50a1a6f7e535766bcbbd213510ba'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '8e129b6ff6ee50a1a6f7e535766bcbbd213510ba'
+      - name: Confirm application builds and model checks passed
+        run: |
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN --jq .head_sha)" = "$VERIFIED_SHA"
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN/jobs > verified-jobs.json
+          python -c "import json; jobs=json.load(open('verified-jobs.json'))['jobs']; need=['models','windows','android']; assert all(any(j['name']==n and j['conclusion']=='success' for j in jobs) for n in need); print('Verified model, Windows and Android checks passed')"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46137225407'
+          name: v21-windows
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46137225407'
+          name: v21-android
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46137225407'
+          name: v21-models
+          path: release-models
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Package only verified assets
+        run: |
+          cd release-models && zip -r ../out/EmoNexus-v2.1-Models.zip .
+          cd ..
+          cp verified-jobs.json out/ui-validation/
+          zip -r out/EmoNexus-v2.1-Validation.zip out/ui-validation out/source-selftest.txt out/packaged-selftest.txt
+          cp apps/v21/USAGE.md out/EmoNexus-v2.1-USAGE.md
+          cp apps/v21/MODEL_SELECTION.md out/EmoNexus-v2.1-MODEL_SELECTION.md
+          cd out && sha256sum *.zip *.apk > SHA256SUMS.txt
+      - name: Record synthetic desktop UI for review
+        run: |
+          python -c "import base64,pathlib; print('UI_PNG_BEGIN'); print(base64.b64encode(pathlib.Path('out/ui-validation/windows-ui.png').read_bytes()).decode()); print('UI_PNG_END')"
+      - name: Publish v2.1 without changing v2.0
+        run: |
+          if gh release view v2.1 >/dev/null 2>&1; then
+            gh release upload v2.1 out/*.zip out/*.apk out/*.md out/SHA256SUMS.txt --clobber
+            gh release edit v2.1 --notes-file apps/v21/RELEASE_NOTES.md --draft=false --latest
+          else
+            gh release create v2.1 out/*.zip out/*.apk out/*.md out/SHA256SUMS.txt --target "$VERIFIED_SHA" --title 'EmoNexus（灵犀）v2.1' --notes-file apps/v21/RELEASE_NOTES.md --latest
+          fi
