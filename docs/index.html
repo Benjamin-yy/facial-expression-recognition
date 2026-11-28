@@ -3,68 +3,100 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>EmoNexus（灵犀）· 实时情感感知系统</title>
-<meta name="description" content="在浏览器中调用摄像头，实时识别 7 种面部表情。模型基于 HSEmotion（AffectNet 预训练），在 AffectNet + RAF-DB + FER+ + ExpW 上微调，完全本地运行，视频不上传。" />
-<link rel="icon" href="favicon.ico?v=2" sizes="any" />
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=2" />
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2" />
-<meta name="theme-color" content="#F4F5FB" />
-<link rel="stylesheet" href="style.css?v=kb0n" />
+<title>灵犀 EmoNexus · 端侧实时情感感知</title>
+<meta name="description" content="灵犀 EmoNexus v2.2：在浏览器本地实时识别 7 种表情和平静状态，画面不上传。精度模式为 v2.0 EfficientNet-B0 与 EmotiEffLib MobileFaceNet 融合。" />
+<link rel="icon" href="favicon.ico?v=22" sizes="any" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=22" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=22" />
+<meta name="theme-color" content="#F4F5FB" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#12131C" media="(prefers-color-scheme: dark)" />
+<link rel="stylesheet" href="style.css?v=22" />
 </head>
 <body>
-<header>
-  <h1>EmoNexus · 灵犀</h1>
-  <p class="subtitle">基于端侧人工智能的实时情感感知系统</p>
-  <p class="sub">7 类表情 · 浏览器本地推理 · 画面不会上传到任何服务器</p>
-  <p class="downloads">网页太慢？下载本地应用：
-    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.0/EmoNexus-Windows-x64.zip">Windows 版（zip）</a>
-    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.0/EmoNexus-Android.apk">Android 版（APK）</a>
-    <a class="dl-more" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases" target="_blank" rel="noopener">全部版本</a></p>
+<header class="top">
+  <div class="brand"><img src="icon-192.png?v=22" alt="" width="34" height="34" /><div><b>灵犀</b><span>EmoNexus · 端侧实时情感感知</span></div></div>
+  <div class="actions">
+    <div class="seg" id="presetSeg"><button data-p="balanced" class="on">精度</button><button data-p="fast">极速</button></div>
+    <button class="icon" id="historyBtn" title="历史记录">⟲</button>
+    <button class="icon" id="settingsBtn" title="设置">⚙</button>
+    <button class="icon" id="themeBtn" title="深色 / 浅色">◐</button>
+  </div>
 </header>
 
-<main>
-  <section class="stage">
-    <div class="video-wrap" id="videoWrap">
+<main class="layout">
+  <section class="stage-col">
+    <div class="stage" id="stage">
       <video id="video" playsinline muted></video>
+      <img id="still" alt="" hidden />
       <canvas id="overlay"></canvas>
-      <div class="placeholder" id="placeholder">
-        <p>点击下方按钮开启摄像头</p>
-      </div>
+      <div class="placeholder" id="placeholder"><div class="ph-icon">◉</div><p>开启摄像头，记录此刻</p></div>
+      <span class="fps" id="fps" hidden></span>
     </div>
-    <div class="controls">
-      <button id="startBtn" class="primary">开启摄像头</button>
-      <button id="switchBtn" disabled>切换前/后摄像头</button>
-      <label class="file-btn">上传图片<input type="file" id="fileInput" accept="image/*" hidden /></label>
+    <div class="result" id="result">
+      <div class="dot" id="dot">🙂</div>
+      <div class="rtext"><div class="head" id="head">正在加载模型…</div><div class="sub" id="sub">画面只在本机处理，不会上传</div></div>
+      <span class="chip" id="chip" hidden></span>
+      <div class="conf" id="conf"></div>
     </div>
-    <p class="status" id="status">正在加载模型…</p>
+    <div class="toolbar">
+      <button id="startBtn" class="primary" disabled>开启摄像头</button>
+      <button id="switchBtn" disabled>切换镜头</button>
+      <label class="btn">选择照片<input type="file" id="fileInput" accept="image/*" hidden /></label>
+      <button id="shotBtn">截图保存</button>
+      <button id="reportBtn">分析报告</button>
+    </div>
+    <p class="status" id="status"></p>
   </section>
 
-  <section class="panel">
-    <div class="top-emotion">
-      <span class="emoji" id="topEmoji">🙂</span>
-      <div>
-        <div class="top-label" id="topLabel">—</div>
-        <div class="top-conf" id="topConf">等待检测人脸</div>
-      </div>
-    </div>
-    <ul class="bars" id="bars"></ul>
-    <p class="meta" id="meta"></p>
-  </section>
+  <aside class="side">
+    <div class="tabs" id="tabs"><button data-t="live" class="on">实时</button><button data-t="timeline">时间轴</button><button data-t="portrait">画像</button></div>
+    <div class="card tab" id="tab-live"><h3>表情分布</h3><ul class="bars" id="bars"></ul><p class="meta" id="meta"></p></div>
+    <div class="card tab" id="tab-timeline" hidden><h3>实时情绪时间轴</h3><p class="hint">最近 90 秒 · 色条为显示标签，曲线为其概率</p><canvas id="timeline" height="220"></canvas><div class="legend" id="legend"></div></div>
+    <div class="card tab" id="tab-portrait" hidden><h3>本次情绪画像</h3><canvas id="radar" height="260"></canvas><p class="metrics" id="metrics">暂无记录</p></div>
+  </aside>
 </main>
 
-<section class="about">
-  <h2>关于</h2>
-  <p>模型：HSEmotion EfficientNet-B0（已在完整 AffectNet 上做表情预训练）微调，输入 224×224 人脸，推理时原图与水平翻转取平均，导出为 ONNX（约 8 MB），在浏览器中用 ONNX Runtime Web 运行；人脸检测使用 MediaPipe BlazeFace。</p>
-  <p>数据：AffectNet、RAF-DB、FER+、ExpW 四个公开数据集合并并去重，去掉“平静”，统一为 7 类：开心、悲伤、生气、恐惧、惊讶、厌恶、轻蔑。训练 45,701 张，验证 5,504 张，测试 9,440 张。</p>
-  <p id="accLine"></p>
+<section class="downloads card">
+  <h3>本地应用 v2.2（更快、可离线）</h3>
+  <div class="dl">
+    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.2/EmoNexus-Windows-x64.zip?v=22">Windows 版 · ZIP</a>
+    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.2/EmoNexus-Android.apk?v=22">Android 版 · APK</a>
+    <a class="dl-more" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases" target="_blank" rel="noopener">全部版本（v1.0 / v2.0 / v2.1 保留）</a>
+  </div>
+</section>
+
+<section class="about card">
+  <h3>关于</h3>
+  <p>精度模式：本项目 v2.0 的 EfficientNet-B0（HSEmotion 骨干，含翻转 TTA）×0.7 + EmotiEffLib MobileFaceNet ×0.3 概率融合，并由 MobileFaceNet 提供“平静”概率；极速模式：MobileFaceNet 单模型。共 8 类：生气、轻蔑、厌恶、恐惧、开心、悲伤、惊讶、平静。人脸检测为 MediaPipe BlazeFace，按双眼关键点摆正后裁剪。</p>
+  <p>显示规则：概率 EMA 平滑 + 5 帧投票 + 连续 3 帧一致才切换标签；最高概率低于 45% 时显示“识别中…”，表情较弱时显示“平静”。</p>
+  <p id="accLine">评估（同一 1,999 张去重测试子集，7 类）：融合模型 83.1% / 宏 F1 0.786，v2.0 模型 82.9% / 0.780；详细见 <a href="https://github.com/Benjamin-yy/facial-expression-recognition/blob/main/results/v22_eval.md" target="_blank" rel="noopener">评估报告</a>。识别结果只是模型统计，不代表真实情绪或心理状态。</p>
   <p>代码：<a href="https://github.com/Benjamin-yy/facial-expression-recognition" target="_blank" rel="noopener">github.com/Benjamin-yy/facial-expression-recognition</a></p>
 </section>
 
-<footer>© Benjamin-yy · Facial Expression Recognition</footer>
+<dialog id="settings" class="sheet">
+  <form method="dialog">
+    <h3>设置</h3>
+    <label>最高帧率 <select id="setFps"><option>10</option><option selected>15</option><option>20</option><option>30</option></select></label>
+    <label>平滑程度 <select id="setSmooth"><option value="0.6">灵敏</option><option value="1" selected>标准</option><option value="1.6">平稳</option></select></label>
+    <label class="row">多人识别（最多 3 人） <input type="checkbox" id="setMulti" /></label>
+    <p class="hint">最高概率低于 45% 显示“识别中…”；表情较弱且平静概率 ≥ 25% 显示“平静”。</p>
+    <menu><button value="ok" class="primary">完成</button></menu>
+  </form>
+</dialog>
+<dialog id="history" class="sheet">
+  <form method="dialog">
+    <h3>历史记录</h3>
+    <p class="hint">只在本浏览器保存每次的统计摘要（不含画面）。</p>
+    <ul id="historyList" class="hist"></ul>
+    <menu><button value="clear" id="clearHistory">清空</button><button value="ok" class="primary">关闭</button></menu>
+  </form>
+</dialog>
+
+<footer>© Benjamin-yy · 灵犀 EmoNexus v2.2</footer>
 
 <link rel="preload" href="vendor/ort/ort-wasm-simd-threaded.wasm" as="fetch" type="application/wasm" crossorigin />
 <script src="coi-serviceworker.min.js"></script>
 <script src="vendor/ort/ort.wasm.min.js"></script>
-<script type="module" src="app.js?v=kb0n"></script>
+<script type="module" src="app.js?v=22"></script>
 </body>
 </html>

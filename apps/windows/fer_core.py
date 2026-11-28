@@ -17,7 +17,7 @@ import os
 import cv2
 import numpy as np
 
-ZH = {"happy": "开心", "sad": "悲伤", "anger": "生气", "angry": "生气", "fear": "恐惧",
+ZH = {"happy": "开心", "happiness": "开心", "sad": "悲伤", "sadness": "悲伤", "anger": "生气", "angry": "生气", "fear": "恐惧",
       "surprise": "惊讶", "disgust": "厌恶", "contempt": "轻蔑", "neutral": "平静"}
 DEF_MEAN = [0.485, 0.456, 0.406]
 DEF_STD = [0.229, 0.224, 0.225]
@@ -74,7 +74,22 @@ class EmotionModel:
 
     # 正方形裁剪：中心 = 人脸框中心，边长 = max(w,h) * crop_scale，越界部分补黑（与网页 canvas 行为一致）
     def _crop(self, rgb, box, size):
-        if self.cfg.get("align", False) and len(box) > 5:
+        align = self.cfg.get("align", False)
+        if align == "rotate" and len(box) > 5:
+            # v2.2: level the eyes with the 5 landmarks, keep the face-box square crop (crop_scale margin)
+            pts = np.asarray(box[5], np.float32).reshape(5, 2)
+            eyes = pts[:2][np.argsort(pts[:2, 0])]
+            angle = float(np.degrees(np.arctan2(eyes[1, 1] - eyes[0, 1], eyes[1, 0] - eyes[0, 0])))
+            if abs(angle) < 45:
+                x, y, w, h = box[:4]
+                cx, cy = x + w / 2.0, y + h / 2.0
+                side = max(w, h) * self.crop_scale
+                m = cv2.getRotationMatrix2D((cx, cy), angle, size / side)
+                m[0, 2] += size / 2.0 - cx
+                m[1, 2] += size / 2.0 - cy
+                interp = cv2.INTER_AREA if side > 2 * size else cv2.INTER_LINEAR
+                return cv2.warpAffine(rgb, m, (size, size), flags=interp, borderMode=cv2.BORDER_CONSTANT)
+        if align is True and len(box) > 5:
             points = np.asarray(box[5], np.float32).reshape(5, 2)
             # YuNet: two eyes, nose, two mouth corners. Sort pairs in image coordinates.
             points[:2] = points[:2][np.argsort(points[:2, 0])]

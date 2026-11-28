@@ -1,182 +1,372 @@
+// 灵犀 EmoNexus v2.2 · web. Same model files, preprocessing and label rules as the Windows / Android apps.
 import { FaceDetector, FilesetResolver } from "./vendor/mediapipe/vision_bundle.mjs";
 
-const CLASSES = ["happy", "sad", "anger", "fear", "surprise", "disgust", "contempt"];   // 与模型输出顺序一致（7 类）
-const ZH = { happy: "开心", sad: "悲伤", anger: "生气", fear: "恐惧", surprise: "惊讶", disgust: "厌恶", contempt: "轻蔑" };
-const EMOJI = { happy: "😄", sad: "😢", anger: "😠", fear: "😨", surprise: "😲", disgust: "🤢", contempt: "😏" };
-const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
-// 模型输入（名称与尺寸），由 model/config.json 覆盖；水平翻转 TTA 与集成已经做在 ONNX 图里，输出直接是 7 类概率
-let INPUTS = [{ name: "input_224", size: 224 }];
-const CROP_SCALE = 1.15;   // 人脸框放大比例，和训练数据的裁剪方式对齐
-const SMOOTH = 0.6;        // 概率指数平滑，减少抖动
+const CLASSES = ["anger", "contempt", "disgust", "fear", "happiness", "sadness", "surprise", "neutral"];
+const ZH = ["生气", "轻蔑", "厌恶", "恐惧", "开心", "悲伤", "惊讶", "平静"];
+const EMOJI = ["😠", "😏", "🤢", "😨", "😊", "😢", "😮", "😐"];
+const COLORS = ["#e5737a", "#b48b6c", "#72ad86", "#9d86c6", "#eeb44f", "#6f97cc", "#ef9a6b", "#9aa3b5"];
+const N = CLASSES.length, NEUTRAL = 7;
+const MODEL_V = "22";
 
 const $ = (id) => document.getElementById(id);
-const video = $("video"), overlay = $("overlay"), ctx = overlay.getContext("2d");
-const status = $("status"), wrap = $("videoWrap");
-const crop = document.createElement("canvas");
-const cctx = crop.getContext("2d", { willReadFrequently: true });
+const video = $("video"), still = $("still"), overlay = $("overlay"), octx = overlay.getContext("2d");
+const stage = $("stage"), statusEl = $("status");
+const crop = document.createElement("canvas"), cctx = crop.getContext("2d", { willReadFrequently: true });
 
-let detector, session, stream, facing = "user", running = false, smoothed = null, busy = false;
-let lastT = performance.now(), fps = 0;
+let detector, session, cfg, stream, facing = "user", running = false, busy = false, preset = localStorage.getItem("emx-preset") || "balanced";
+let settings = Object.assign({ fps: 15, smooth: 1, multi: false }, JSON.parse(localStorage.getItem("emx-settings") || "{}"));
+let log = null, stabs = [], lastFaces = [], current = null, lastRun = 0, fps = 0, lastT = 0, lastView = { faces: [] };
 
-// 概率条
+// ---------------------------------------------------------------- stabiliser (EMA + vote + hysteresis + gate)
+class Stabilizer {
+  constructor(g, strength = 1) {
+    this.alpha = Math.min(1, Math.max(0.05, (g.ema_alpha ?? 0.3) / strength));
+    this.window = g.vote_window ?? 5; this.hold = Math.max(1, Math.round((g.hysteresis_frames ?? 3) * strength));
+    this.minConf = g.min_confidence ?? 0.45; this.weakNeutral = g.weak_neutral ?? 0.25; this.reset();
+  }
+  reset() { this.ema = null; this.hist = []; this.shown = -1; this.pending = -1; this.pendingCount = 0; this.switches = 0; }
+  gate(k, state, s) {
+    if (s[k] < this.minConf) {
+      if (k !== NEUTRAL && s[NEUTRAL] >= this.weakNeutral) return { k: NEUTRAL, state: "weak", p: s };
+      return { k, state: "uncertain", p: s };
+    }
+    return { k, state, p: s };
+  }
+  update(p) {
+    if (!p) { this.ema = null; this.hist = []; this.pending = -1; this.pendingCount = 0; return { k: -1, state: "none", p: null }; }
+    const sum = p.reduce((a, b) => a + b, 0) || 1, q = p.map((v) => v / sum);
+    this.ema = this.ema ? q.map((v, i) => this.alpha * v + (1 - this.alpha) * this.ema[i]) : q;
+    const s = this.ema, top = argmax(s);
+    this.hist.push(top); if (this.hist.length > this.window) this.hist.shift();
+    const counts = {}; this.hist.forEach((k) => (counts[k] = (counts[k] || 0) + 1));
+    const best = Math.max(...Object.values(counts)), tied = Object.keys(counts).filter((k) => counts[k] === best).map(Number);
+    const vote = tied.includes(top) ? top : [...this.hist].reverse().find((k) => tied.includes(k));
+    let state = "stable";
+    if (this.shown < 0) this.shown = vote;
+    else if (vote !== this.shown) {
+      if (vote === this.pending) this.pendingCount++; else { this.pending = vote; this.pendingCount = 1; }
+      if (this.pendingCount >= this.hold) { this.shown = vote; this.switches++; this.pending = -1; this.pendingCount = 0; } else state = "changing";
+    } else { this.pending = -1; this.pendingCount = 0; }
+    return this.gate(this.shown, state, s.slice());
+  }
+  single(p) { const sum = p.reduce((a, b) => a + b, 0) || 1, q = p.map((v) => v / sum); return this.gate(argmax(q), "stable", q); }
+}
+const argmax = (a) => a.reduce((b, v, i) => (v > a[b] ? i : b), 0);
+const friendly = (k, c) => (k < 0 ? "未检测到人脸" : k === NEUTRAL ? "平静" : c < 0.6 ? "有点" + ZH[k] : c >= 0.85 ? "很" + ZH[k] : ZH[k]);
+const headline = (r) => (!r || r.k < 0 ? "未检测到人脸" : r.state === "uncertain" ? "识别中…" : friendly(r.k, r.p[r.k]));
+const newStab = () => new Stabilizer(cfg.gate || {}, +settings.smooth);
+
+// ---------------------------------------------------------------- session log (0.5 s samples)
+class SessionLog {
+  constructor(mode) { this.mode = mode; this.started = new Date(); this.t0 = performance.now(); this.samples = []; }
+  add(p, k, force) {
+    const t = (performance.now() - this.t0) / 1000;
+    const last = this.samples[this.samples.length - 1];
+    if (!force && last && t - last.t < 0.5) return false;
+    this.samples.push({ t, p: p ? p.slice() : null, k: p ? k : -1 }); return true;
+  }
+  summary() {
+    const v = this.samples.filter((s) => s.p), n = v.length, means = new Array(N).fill(0), shares = new Array(N).fill(0);
+    let conf = 0, delta = 0, pairs = 0, flips = 0, prev = null, prevK = -1;
+    for (const s of this.samples) {
+      if (!s.p) { prev = null; continue; }
+      s.p.forEach((x, i) => (means[i] += x / n)); shares[s.k] += 1 / n; conf += Math.max(...s.p) / n;
+      if (prevK >= 0 && s.k !== prevK) flips++; prevK = s.k;
+      if (prev) { delta += s.p.reduce((a, x, i) => a + Math.abs(x - prev[i]), 0) / 2; pairs++; }
+      prev = s.p;
+    }
+    const minutes = n * 0.5 / 60;
+    return { n, duration: this.samples.length ? this.samples[this.samples.length - 1].t : 0, means, shares, conf,
+      stability: pairs ? 1 - delta / pairs : null, flips, flipsPerMin: minutes >= 0.25 ? flips / minutes : null };
+  }
+  narrative() {
+    const s = this.summary(); if (!s.n) return "本次没有检测到人脸，暂无可总结的记录。";
+    const o = [...s.means.keys()].sort((a, b) => s.means[b] - s.means[a]);
+    let t = `本次共记录 ${Math.round(s.duration)} 秒、${s.n} 个有效采样。模型输出以「${ZH[o[0]]}」为主（平均 ${Math.round(s.means[o[0]] * 100)}%），其次是「${ZH[o[1]]}」（${Math.round(s.means[o[1]] * 100)}%）。`;
+    if (s.stability != null) t += `相邻采样的预测稳定度 ${Math.round(s.stability * 100)}%，表情${s.stability >= 0.9 ? "非常平稳" : s.stability >= 0.75 ? "较平稳" : "变化较多"}。`;
+    if (s.flipsPerMin != null) t += `显示标签每分钟切换约 ${s.flipsPerMin.toFixed(1)} 次。`;
+    return t + "以上只是表情识别模型的统计，不代表真实情绪、心理状态或性格。";
+  }
+}
+
+// ---------------------------------------------------------------- UI scaffolding
 const bars = $("bars");
-CLASSES.forEach((c) => {
-  const li = document.createElement("li"); li.id = "row-" + c;
-  li.innerHTML = `<span>${EMOJI[c]} ${ZH[c]}</span><div class="bar"><span></span></div><span class="pct">0%</span>`;
+ZH.forEach((z, i) => {
+  const li = document.createElement("li"); li.id = "row-" + i;
+  li.innerHTML = `<span>${z}</span><div class="bar"><span style="background:${COLORS[i]}"></span></div><span class="pct">0%</span>`;
   bars.appendChild(li);
 });
+$("legend").innerHTML = ZH.map((z, i) => `<span><i style="background:${COLORS[i]}"></i>${z}</span>`).join("");
+document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => {
+  document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  ["live", "timeline", "portrait"].forEach((t) => ($("tab-" + t).hidden = t !== b.dataset.t));
+  drawTimeline(); drawRadar();
+}));
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const theme = localStorage.getItem("emx-theme"); if (theme) document.documentElement.dataset.theme = theme;
+$("themeBtn").onclick = () => {
+  const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.dataset.theme = dark ? "light" : "dark"; localStorage.setItem("emx-theme", document.documentElement.dataset.theme);
+  drawTimeline(); drawRadar();
+};
+const status = (t) => (statusEl.textContent = t);
 
 async function fetchWithProgress(url, onp) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(url + " " + r.status);
+  const r = await fetch(url); if (!r.ok) throw new Error(url + " " + r.status);
   const total = +r.headers.get("content-length") || 0;
   if (!r.body || !r.body.getReader) return new Uint8Array(await r.arrayBuffer());
   const rd = r.body.getReader(), parts = []; let n = 0;
   for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; onp(n, total); }
-  const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
-  return out;
+  const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out;
+}
+
+async function loadModel(p) {
+  if (session) { try { await session.release(); } catch (e) {} session = null; }
+  cfg = await fetch(`model/v22/${p}/config.json?v=${MODEL_V}`).then((r) => r.json());
+  const buf = await fetchWithProgress(`model/v22/${p}/emotion.onnx?v=${MODEL_V}`, (r, t) =>
+    ($("head").textContent = `正在下载模型… ${(r / 1048576).toFixed(1)}${t ? " / " + (t / 1048576).toFixed(1) : ""} MB`));
+  session = await ort.InferenceSession.create(buf, { executionProviders: ["wasm"] });
+  stabs = [newStab(), newStab(), newStab()];
+  document.querySelectorAll("#presetSeg button").forEach((b) => b.classList.toggle("on", b.dataset.p === p));
 }
 
 async function init() {
   try {
     ort.env.wasm.wasmPaths = new URL("vendor/ort/", location.href).href;
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
-    const cfg = await fetch("model/config.json").then(r => r.ok ? r.json() : null).catch(() => null);
-    if (cfg && cfg.inputs) INPUTS = cfg.inputs;
-    const show = (t) => { status.textContent = t; };
-    show("正在下载表情模型…");
-    const modelBuf = fetchWithProgress("model/emotion.onnx?v=kb0", (r, t) => {
-      show(`正在下载表情模型… ${(r / 1048576).toFixed(1)}${t && r <= t ? " / " + (t / 1048576).toFixed(1) : ""} MB`);
-    });
-    const vision = FilesetResolver.forVisionTasks(new URL("vendor/mediapipe/wasm", location.href).href);
-    session = await ort.InferenceSession.create(await modelBuf, { executionProviders: ["wasm"] });
-    show("正在加载人脸检测…");
-    const mkDetector = async (delegate) => FaceDetector.createFromOptions(await vision, {
-      baseOptions: { modelAssetPath: "model/blaze_face_short_range.tflite", delegate },
-      runningMode: "IMAGE", minDetectionConfidence: 0.5,
-    });
-    const forceCPU = new URLSearchParams(location.search).has("cpu");
-    try { if (forceCPU) throw new Error("cpu"); detector = await mkDetector("GPU"); } catch (e) { console.warn("GPU 不可用，改用 CPU 人脸检测", e); detector = await mkDetector("CPU"); }
-    status.textContent = "模型已就绪。开启摄像头或上传一张照片。";
-    fetch("model/metrics.json").then(r => r.ok ? r.json() : null).then(m => {
-      if (m && m.test_acc) $("accLine").textContent = `测试集准确率：${(m.test_acc * 100).toFixed(1)}%（7 类，共 ${m.test_count} 张去重后的测试图片；宏平均 F1 ${(m.macro_f1 * 100).toFixed(1)}%）。`;
-    }).catch(() => {});
-  } catch (e) {
-    console.error(e); status.textContent = "模型加载失败：" + e.message;
+    await loadModel(preset);
+    const vision = await FilesetResolver.forVisionTasks(new URL("vendor/mediapipe/wasm", location.href).href);
+    const mk = async (delegate) => FaceDetector.createFromOptions(vision, { baseOptions: { modelAssetPath: "model/blaze_face_short_range.tflite", delegate }, runningMode: "IMAGE", minDetectionConfidence: 0.5 });
+    try { if (new URLSearchParams(location.search).has("cpu")) throw 0; detector = await mk("GPU"); } catch (e) { detector = await mk("CPU"); }
+    $("head").textContent = "准备就绪"; $("sub").textContent = "开启摄像头实时识别，或选择一张照片";
+    $("startBtn").disabled = false; status("模型已在本机加载 · " + cfg.name);
+  } catch (e) { console.error(e); $("head").textContent = "模型加载失败"; status(e.message); }
+}
+
+// ---------------------------------------------------------------- preprocessing (same as apps): eye-level rotation + square crop
+function cropTensor(source, det, size, W, H) {
+  const b = det.boundingBox, cx = b.originX + b.width / 2, cy = b.originY + b.height / 2;
+  const side = Math.max(b.width, b.height) * (cfg.crop_scale || 1.25);
+  let angle = 0;
+  const kp = det.keypoints || [];
+  if (cfg.align === "rotate" && kp.length >= 2) {
+    let e = [{ x: kp[0].x * W, y: kp[0].y * H }, { x: kp[1].x * W, y: kp[1].y * H }].sort((a, c) => a.x - c.x);
+    const a = Math.atan2(e[1].y - e[0].y, e[1].x - e[0].x); if (Math.abs(a) < Math.PI / 4) angle = a;
+  }
+  crop.width = crop.height = size;
+  cctx.setTransform(1, 0, 0, 1, 0, 0); cctx.fillStyle = "#000"; cctx.fillRect(0, 0, size, size);
+  cctx.imageSmoothingQuality = "high";
+  cctx.translate(size / 2, size / 2); cctx.rotate(-angle); cctx.scale(size / side, size / side); cctx.translate(-cx, -cy);
+  cctx.drawImage(source, 0, 0, W, H);
+  const px = cctx.getImageData(0, 0, size, size).data, n = size * size, data = new Float32Array(3 * n);
+  const m = cfg.mean, s = cfg.std;
+  for (let j = 0; j < n; j++) for (let c = 0; c < 3; c++) data[c * n + j] = (px[j * 4 + c] / 255 - m[c]) / s[c];
+  return new ort.Tensor("float32", data, [1, 3, size, size]);
+}
+async function classify(source, det, W, H) {
+  const feeds = {};
+  for (const { name, size } of cfg.inputs) feeds[name] = cropTensor(source, det, size, W, H);
+  const out = await session.run(feeds);
+  return Array.from(out[cfg.output || "probs"].data.slice(0, N));
+}
+
+// ---------------------------------------------------------------- rendering
+function renderResult(r) {
+  current = r;
+  if (!r || r.k < 0) {
+    $("head").textContent = running ? "未检测到人脸" : $("head").textContent; $("sub").textContent = "请正对镜头，保持光线充足";
+    $("dot").textContent = "🙂"; $("dot").style.background = ""; $("conf").textContent = ""; $("chip").hidden = true;
+    for (let i = 0; i < N; i++) setBar(i, 0, false); return;
+  }
+  const unc = r.state === "uncertain", top = argmax(r.p);
+  $("head").textContent = headline(r);
+  $("sub").textContent = `${ZH[r.k]} · ${CLASSES[r.k]}` + (top !== r.k ? `  ｜ 最高 ${ZH[top]} ${Math.round(r.p[top] * 100)}%` : "");
+  $("dot").textContent = unc ? "…" : EMOJI[r.k]; $("dot").style.background = unc ? "" : COLORS[r.k] + "44";
+  $("conf").textContent = Math.round(r.p[r.k] * 100) + "%"; $("conf").style.color = unc ? css("--muted") : COLORS[r.k];
+  const chip = { changing: "变化中", weak: "表情较弱", uncertain: "置信度低" }[r.state];
+  $("chip").hidden = !chip; $("chip").textContent = chip || "";
+  for (let i = 0; i < N; i++) setBar(i, r.p[i], i === r.k && !unc);
+}
+function setBar(i, v, on) {
+  const li = $("row-" + i); li.classList.toggle("top", on);
+  li.querySelector(".bar > span").style.width = (v * 100).toFixed(1) + "%"; li.querySelector(".pct").textContent = Math.round(v * 100) + "%";
+}
+function drawOverlay(faces, W, H, mode) {
+  lastView = { faces, W, H };
+  const dpr = devicePixelRatio || 1, cw = stage.clientWidth, ch = stage.clientHeight;
+  overlay.width = cw * dpr; overlay.height = ch * dpr; octx.setTransform(dpr, 0, 0, dpr, 0, 0); octx.clearRect(0, 0, cw, ch);
+  const sc = mode === "cover" ? Math.max(cw / W, ch / H) : Math.min(cw / W, ch / H), dx = (cw - W * sc) / 2, dy = (ch - H * sc) / 2;
+  const mirror = stage.classList.contains("mirror") && mode === "cover";
+  for (const { det, r } of faces) {
+    const b = det.boundingBox; let x = b.originX;
+    if (mirror) x = W - b.originX - b.width;
+    const X = dx + x * sc, Y = dy + b.originY * sc, w = b.width * sc, h = b.height * sc;
+    const col = r.state === "uncertain" ? "#ffffff" : COLORS[r.k];
+    octx.lineWidth = 1.8; octx.strokeStyle = col; octx.beginPath(); octx.roundRect(X, Y, w, h, w * 0.14); octx.stroke();
+    const tag = r.state === "uncertain" ? "识别中…" : `${ZH[r.k]} ${Math.round(r.p[r.k] * 100)}%`;
+    octx.font = "600 11px -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif";
+    const tw = octx.measureText(tag).width, th = 19, ty = Y - th - 4 > 0 ? Y - th - 4 : Y + 4;
+    octx.fillStyle = r.state === "uncertain" ? "rgba(90,94,120,.8)" : col + "d9"; octx.beginPath(); octx.roundRect(X, ty, tw + 14, th, 9.5); octx.fill();
+    octx.fillStyle = "#fff"; octx.fillText(tag, X + 7, ty + 13.5);
+  }
+}
+function drawTimeline() {
+  const c = $("timeline"); if (c.offsetParent === null) return;
+  const dpr = devicePixelRatio || 1, W = c.clientWidth, H = 220; c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const smp = log ? log.samples : [], end = smp.length ? smp[smp.length - 1].t : 0, start = Math.max(0, end - 90), span = Math.max(10, end - start);
+  const top = 8, bottom = H - 62; g.strokeStyle = css("--line"); g.lineWidth = 1;
+  [0, 0.5, 1].forEach((lv) => { const y = bottom - lv * (bottom - top); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); });
+  const X = (t) => ((t - start) / span) * W;
+  for (const s of smp) { if (s.t < start) continue; g.fillStyle = s.p ? COLORS[s.k] : css("--line"); g.fillRect(X(s.t), bottom + 10, Math.max(2, (0.5 / span) * W), 22); }
+  const last = [...smp].reverse().find((s) => s.p);
+  if (last) {
+    g.strokeStyle = COLORS[last.k]; g.lineWidth = 2.5; g.beginPath(); let open = false;
+    for (const s of smp) { if (s.t < start) continue; if (!s.p) { open = false; continue; } const y = bottom - s.p[last.k] * (bottom - top); open ? g.lineTo(X(s.t), y) : g.moveTo(X(s.t), y); open = true; }
+    g.stroke();
+  }
+  g.fillStyle = css("--muted"); g.font = "11px sans-serif"; g.fillText(`${start.toFixed(0)}s`, 0, H - 14); const et = `${end.toFixed(0)}s`; g.fillText(et, W - g.measureText(et).width, H - 14);
+}
+function drawRadar(target, size) {
+  const c = target || $("radar"); if (!target && c.offsetParent === null) return;
+  const dpr = target ? 1 : devicePixelRatio || 1, W = size || c.clientWidth, H = size || 260;
+  if (!target) { c.width = W * dpr; c.height = H * dpr; }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); if (!target) g.clearRect(0, 0, W, H);
+  const s = log ? log.summary() : null, means = s ? s.means : new Array(N).fill(0);
+  const cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 30, pt = (i, r) => [cx + r * Math.cos((i * 2 * Math.PI) / N - Math.PI / 2), cy + r * Math.sin((i * 2 * Math.PI) / N - Math.PI / 2)];
+  g.strokeStyle = target ? "#e3e5f0" : css("--line"); g.lineWidth = 1;
+  [0.25, 0.5, 0.75, 1].forEach((lv) => { g.beginPath(); for (let i = 0; i <= N; i++) { const [x, y] = pt(i % N, R * lv); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); });
+  g.fillStyle = target ? "#7f86a0" : css("--muted"); g.font = `${Math.max(11, R / 9)}px sans-serif`; g.textAlign = "center";
+  for (let i = 0; i < N; i++) { const [x, y] = pt(i, R); g.beginPath(); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke(); const [tx, ty] = pt(i, R + 16); g.fillText(ZH[i], tx, ty + 4); }
+  g.beginPath(); for (let i = 0; i <= N; i++) { const [x, y] = pt(i % N, R * Math.max(0.015, means[i % N])); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+  g.fillStyle = "rgba(99,102,217,.3)"; g.fill(); g.strokeStyle = target ? "#6366d9" : css("--accent"); g.lineWidth = 2.5; g.stroke(); g.textAlign = "start";
+  if (!target) {
+    $("metrics").textContent = s && s.n ? `有效采样 ${s.n} · 时长 ${s.duration.toFixed(0)} 秒 · 平均置信度 ${Math.round(s.conf * 100)}%\n预测稳定度 ${s.stability != null ? Math.round(s.stability * 100) + "%" : "样本不足"} · 标签切换 ${s.flipsPerMin != null ? s.flipsPerMin.toFixed(1) + " 次/分" : "样本不足"}\n\n${log.narrative()}` : "暂无记录";
   }
 }
 
+// ---------------------------------------------------------------- camera loop
 async function startCamera() {
   if (stream) stream.getTracks().forEach((t) => t.stop());
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
-  } catch (e) {
-    status.textContent = "无法打开摄像头：" + e.message + "（需要 HTTPS 并允许摄像头权限）"; return;
-  }
-  video.srcObject = stream; await video.play();
-  $("placeholder").style.display = "none";
-  const img = wrap.querySelector("img"); if (img) img.remove();
-  wrap.classList.toggle("mirror", facing === "user");
-  $("switchBtn").disabled = false; $("startBtn").textContent = "停止";
-  smoothed = null;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); }
+  catch (e) { status("无法打开摄像头：" + e.message + "（需要 HTTPS 并允许摄像头权限）"); return; }
+  video.srcObject = stream; await video.play(); video.hidden = false; still.hidden = true;
+  $("placeholder").style.display = "none"; stage.classList.toggle("mirror", facing === "user");
+  $("switchBtn").disabled = false; $("startBtn").textContent = "停止"; $("startBtn").className = "stop";
+  stabs.forEach((s) => s.reset()); log = new SessionLog("camera"); $("fps").hidden = false;
   if (!running) { running = true; requestAnimationFrame(loop); }
 }
-
 function stopCamera() {
-  running = false;
+  const was = running; running = false;
   if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null;
-  $("startBtn").textContent = "开启摄像头"; $("switchBtn").disabled = true;
-  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  $("startBtn").textContent = "开启摄像头"; $("startBtn").className = "primary"; $("switchBtn").disabled = true; $("fps").hidden = true;
+  if (was) { saveHistory(); status("已停止 · 摄像头已释放"); }
 }
-
-function softmax(a) { const m = Math.max(...a); const e = a.map((v) => Math.exp(v - m)); const s = e.reduce((x, y) => x + y, 0); return e.map((v) => v / s); }
-
-async function classify(source, box) {
-  // 正方形裁剪 + 放大，按每个子模型的输入尺寸各裁一次
-  const cx = box.originX + box.width / 2, cy = box.originY + box.height / 2;
-  const side = Math.max(box.width, box.height) * CROP_SCALE;
-  const feeds = {};
-  for (const { name, size } of INPUTS) {
-    crop.width = crop.height = size;
-    cctx.drawImage(source, cx - side / 2, cy - side / 2, side, side, 0, 0, size, size);
-    const px = cctx.getImageData(0, 0, size, size).data;
-    const n = size * size, data = new Float32Array(3 * n);
-    for (let j = 0; j < n; j++) for (let c = 0; c < 3; c++) data[c * n + j] = (px[j * 4 + c] / 255 - MEAN[c]) / STD[c];
-    feeds[name] = new ort.Tensor("float32", data, [1, 3, size, size]);
-  }
-  const out = await session.run(feeds);   // 图内：原图 + 翻转平均，多模型加权平均
-  return Array.from(out.probs.data.slice(0, CLASSES.length));
-}
-
-function render(probs) {
-  let top = 0; probs.forEach((v, k) => { if (v > probs[top]) top = k; });
-  CLASSES.forEach((c, k) => {
-    const li = $("row-" + c); li.classList.toggle("top", k === top);
-    li.querySelector(".bar > span").style.width = (probs[k] * 100).toFixed(1) + "%";
-    li.querySelector(".pct").textContent = Math.round(probs[k] * 100) + "%";
-  });
-  $("topEmoji").textContent = EMOJI[CLASSES[top]];
-  $("topLabel").textContent = `${ZH[CLASSES[top]]} · ${CLASSES[top]}`;
-  $("topConf").textContent = `置信度 ${(probs[top] * 100).toFixed(1)}%`;
-  return top;
-}
-
-function drawBox(box, label, W, H) {
-  overlay.width = W; overlay.height = H; ctx.clearRect(0, 0, W, H);
-  if (!box) return;
-  ctx.lineWidth = Math.max(2, W / 200); ctx.strokeStyle = "#3ecf8e";
-  ctx.strokeRect(box.originX, box.originY, box.width, box.height);
-  if (label) {
-    const mirror = wrap.classList.contains("mirror");
-    ctx.save(); ctx.font = `bold ${Math.max(16, W / 28)}px sans-serif`;
-    const tw = ctx.measureText(label).width, th = Math.max(16, W / 28) + 8;
-    let x = box.originX, y = Math.max(0, box.originY - th);
-    if (mirror) { ctx.translate(W, 0); ctx.scale(-1, 1); x = W - box.originX - box.width; }
-    ctx.fillStyle = "rgba(62,207,142,.9)"; ctx.fillRect(x, y, tw + 12, th);
-    ctx.fillStyle = "#08130d"; ctx.fillText(label, x + 6, y + th - 8); ctx.restore();
-  }
-}
-
 async function loop() {
   if (!running) return;
-  if (!busy && video.readyState >= 2) {
-    busy = true;
+  const now = performance.now();
+  if (!busy && video.readyState >= 2 && now - lastRun >= 1000 / settings.fps) {
+    busy = true; lastRun = now;
     try {
-      const W = video.videoWidth, H = video.videoHeight;
-      const det = detector.detect(video).detections;
-      if (det.length) {
-        const best = det.reduce((a, b) => (a.boundingBox.width > b.boundingBox.width ? a : b)).boundingBox;
-        const p = await classify(video, best);
-        smoothed = smoothed ? smoothed.map((v, k) => SMOOTH * v + (1 - SMOOTH) * p[k]) : p;
-        const top = render(smoothed);
-        drawBox(best, `${EMOJI[CLASSES[top]]} ${ZH[CLASSES[top]]} ${Math.round(smoothed[top] * 100)}%`, W, H);
-      } else {
-        drawBox(null, null, W, H); $("topConf").textContent = "未检测到人脸";
+      const W = video.videoWidth, H = video.videoHeight, t0 = performance.now();
+      let dets = detector.detect(video).detections.sort((a, b) => b.boundingBox.width * b.boundingBox.height - a.boundingBox.width * a.boundingBox.height).slice(0, settings.multi ? 3 : 1);
+      if (dets.length > 1 && lastFaces.length) {
+        const ctr = (d) => [d.boundingBox.originX + d.boundingBox.width / 2, d.boundingBox.originY + d.boundingBox.height / 2];
+        dets.sort((a, b) => Math.min(...lastFaces.map((c) => Math.hypot(ctr(a)[0] - c[0], ctr(a)[1] - c[1]))) - Math.min(...lastFaces.map((c) => Math.hypot(ctr(b)[0] - c[0], ctr(b)[1] - c[1]))));
       }
-      const now = performance.now(); fps = 0.9 * fps + 0.1 * (1000 / (now - lastT)); lastT = now;
-      $("meta").textContent = `${fps.toFixed(0)} FPS · ${det.length} 张人脸 · ${ort.env.wasm.numThreads} 线程`;
+      const faces = [];
+      for (let i = 0; i < dets.length; i++) faces.push({ det: dets[i], r: stabs[i].update(await classify(video, dets[i], W, H)) });
+      for (let i = dets.length; i < 3; i++) stabs[i].update(null);
+      lastFaces = dets.map((d) => [d.boundingBox.originX + d.boundingBox.width / 2, d.boundingBox.originY + d.boundingBox.height / 2]);
+      const main = faces[0] ? faces[0].r : null;
+      drawOverlay(faces, W, H, "cover"); renderResult(main);
+      if (log.add(main ? main.p : null, main ? main.k : -1)) { drawTimeline(); drawRadar(); }
+      const t = performance.now(); fps = lastT ? 0.9 * fps + 0.1 * (1000 / (t - lastT)) : 0; lastT = t;
+      $("fps").textContent = `${fps.toFixed(0)} fps · ${(t - t0).toFixed(0)} ms`;
+      $("meta").textContent = `${dets.length} 张人脸 · ${ort.env.wasm.numThreads} 线程 · 标签切换 ${stabs[0].switches} 次`;
     } catch (e) { console.error(e); }
     busy = false;
   }
   requestAnimationFrame(loop);
 }
-
 async function runOnImage(file) {
   stopCamera();
-  const img = new Image(); img.src = URL.createObjectURL(file); await img.decode();
-  wrap.classList.remove("mirror"); $("placeholder").style.display = "none";
-  video.srcObject = null;
-  const old = wrap.querySelector("img"); if (old) old.remove();
-  img.style.zIndex = 0; wrap.insertBefore(img, overlay);
-  const det = detector.detect(img).detections;
-  if (!det.length) { drawBox(null, null, img.naturalWidth, img.naturalHeight); status.textContent = "这张图片里没有检测到人脸。"; return; }
-  const best = det.reduce((a, b) => (a.boundingBox.width > b.boundingBox.width ? a : b)).boundingBox;
-  const p = await classify(img, best); const top = render(p);
-  drawBox(best, `${EMOJI[CLASSES[top]]} ${ZH[CLASSES[top]]} ${Math.round(p[top] * 100)}%`, img.naturalWidth, img.naturalHeight);
-  status.textContent = `检测到 ${det.length} 张人脸，显示最大的一张。`;
+  still.src = URL.createObjectURL(file); await still.decode(); still.hidden = false; video.hidden = true;
+  stage.classList.remove("mirror"); $("placeholder").style.display = "none";
+  const W = still.naturalWidth, H = still.naturalHeight;
+  const dets = detector.detect(still).detections.sort((a, b) => b.boundingBox.width * b.boundingBox.height - a.boundingBox.width * a.boundingBox.height).slice(0, settings.multi ? 3 : 1);
+  log = new SessionLog("photo");
+  if (!dets.length) { drawOverlay([], W, H, "contain"); renderResult(null); $("head").textContent = "未检测到人脸"; status("这张图片里没有检测到人脸"); return; }
+  const faces = [];
+  for (const d of dets) faces.push({ det: d, r: newStab().single(await classify(still, d, W, H)) });
+  drawOverlay(faces, W, H, "contain"); renderResult(faces[0].r); log.add(faces[0].r.p, faces[0].r.k, true);
+  drawTimeline(); drawRadar(); saveHistory(); status(`识别完成 · ${dets.length} 张人脸`);
 }
 
+// ---------------------------------------------------------------- exports, history, settings
+function snapshot() {
+  const src = !video.hidden && running ? video : !still.hidden ? still : null;
+  if (!src) { status("暂无画面"); return; }
+  const W = src.videoWidth || src.naturalWidth, H = src.videoHeight || src.naturalHeight, out = document.createElement("canvas");
+  out.width = W; out.height = H + 140; const g = out.getContext("2d");
+  g.fillStyle = "#f4f5fb"; g.fillRect(0, 0, out.width, out.height);
+  if (stage.classList.contains("mirror")) { g.save(); g.translate(W, 0); g.scale(-1, 1); g.drawImage(src, 0, 0, W, H); g.restore(); } else g.drawImage(src, 0, 0, W, H);
+  const mirror = stage.classList.contains("mirror");
+  for (const { det, r: fr } of lastView.faces) {
+    const b = det.boundingBox, x = mirror ? W - b.originX - b.width : b.originX, col = fr.state === "uncertain" ? "#ffffff" : COLORS[fr.k];
+    g.lineWidth = Math.max(2, W / 400); g.strokeStyle = col; g.beginPath(); g.roundRect(x, b.originY, b.width, b.height, b.width * 0.14); g.stroke();
+    const tag = fr.state === "uncertain" ? "识别中…" : `${ZH[fr.k]} ${Math.round(fr.p[fr.k] * 100)}%`, fs = Math.max(14, W / 60);
+    g.font = `600 ${fs}px sans-serif`; const tw = g.measureText(tag).width, th = fs * 1.7, ty = Math.max(0, b.originY - th - 4);
+    g.fillStyle = fr.state === "uncertain" ? "rgba(90,94,120,.8)" : col + "d9"; g.beginPath(); g.roundRect(x, ty, tw + fs, th, th / 2); g.fill();
+    g.fillStyle = "#fff"; g.fillText(tag, x + fs / 2, ty + th * 0.7);
+  }
+  const r = current; g.fillStyle = "#262b45"; g.font = "bold 34px sans-serif"; g.fillText(headline(r), 30, H + 58);
+  if (r && r.k >= 0) { g.fillStyle = "#7f86a0"; g.font = "18px sans-serif"; g.fillText(`${ZH[r.k]} ${Math.round(r.p[r.k] * 100)}% · ${CLASSES[r.k]}`, 30, H + 96); }
+  const mark = "灵犀 EmoNexus · " + new Date().toLocaleString("zh-CN", { hour12: false }); g.font = "16px sans-serif";
+  const tw = g.measureText(mark).width; g.fillStyle = "rgba(20,22,40,.5)"; g.beginPath(); g.roundRect(W - tw - 36, H - 42, tw + 24, 30, 12); g.fill();
+  g.fillStyle = "#fff"; g.fillText(mark, W - tw - 24, H - 21);
+  const a = document.createElement("a"); a.download = "EmoNexus-" + Date.now() + ".png"; a.href = out.toDataURL("image/png"); a.click();
+  status("截图已下载（带水印）");
+}
+function reportHtml() {
+  const s = log.summary(), rc = document.createElement("canvas"); rc.width = rc.height = 380; drawRadar(rc, 380);
+  const bars = s.means.map((v, i) => `<div class=r><span>${ZH[i]}</span><div class=t><i style="width:${(v * 100).toFixed(1)}%;background:${COLORS[i]}"></i></div><b>${(v * 100).toFixed(1)}%</b></div>`).join("");
+  const rects = log.samples.map((x) => `<rect x="${(x.t / Math.max(s.duration, 1)) * 960}" y="0" width="${Math.max(0.3, (0.5 / Math.max(s.duration, 1)) * 960)}" height="40" fill="${x.p ? COLORS[x.k] : "#c9cedb"}"/>`).join("");
+  return `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>EmoNexus 情绪画像</title><style>body{margin:0;background:#f4f5fb;color:#262b45;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}main{max-width:900px;margin:auto;padding:24px}section{background:#fff;border-radius:22px;padding:22px;margin:14px 0}p{color:#7f86a0}.r{display:flex;align-items:center;gap:12px;margin:10px 0}.r span{width:42px}.r b{width:60px;text-align:right}.t{flex:1;height:10px;background:#e3e5f0;border-radius:6px;overflow:hidden}.t i{display:block;height:100%}</style><main><p>灵犀 EmoNexus · 情绪画像 v2.2</p><h1>本次情绪画像</h1><p>${log.started.toLocaleString("zh-CN")} · ${log.mode} · ${cfg.name}</p><section><p style="color:#262b45;line-height:1.8">${log.narrative()}</p></section><section><h2>八维表情画像</h2><img src="${rc.toDataURL()}" width=380 style="max-width:100%">${bars}</section><section><h2>情绪时间轴</h2><svg viewBox="0 0 960 40" width="100%">${rects}</svg><p>0 → ${s.duration.toFixed(1)} 秒 · 每 0.5 秒采样</p></section></main>`;
+}
+function openReport() {
+  if (running) stopCamera();
+  if (!log || !log.summary().n) { status("暂无记录"); return; }
+  const url = URL.createObjectURL(new Blob([reportHtml()], { type: "text/html" }));
+  const a = document.createElement("a"); a.href = url; a.download = "EmoNexus-report-" + Date.now() + ".html"; a.click();
+  window.open(url, "_blank"); status("报告已生成并下载");
+}
+function saveHistory() {
+  if (!log) return; const s = log.summary(); if (!s.n) return;
+  const h = JSON.parse(localStorage.getItem("emx-history") || "[]");
+  h.unshift({ at: log.started.toISOString(), mode: log.mode, dur: s.duration, top: argmax(s.means), stab: s.stability, flips: s.flipsPerMin, text: log.narrative() });
+  localStorage.setItem("emx-history", JSON.stringify(h.slice(0, 50)));
+}
+$("historyBtn").onclick = () => {
+  const h = JSON.parse(localStorage.getItem("emx-history") || "[]");
+  $("historyList").innerHTML = h.length ? h.map((x) => `<li>${new Date(x.at).toLocaleString("zh-CN", { hour12: false })} · ${x.mode === "camera" ? "摄像头" : "照片"} · ${Math.round(x.dur)} 秒 · 主要：${ZH[x.top]}<small>${x.text}</small></li>`).join("") : "<li>还没有记录</li>";
+  $("history").showModal();
+};
+$("clearHistory").onclick = () => localStorage.removeItem("emx-history");
+$("settingsBtn").onclick = () => { $("setFps").value = settings.fps; $("setSmooth").value = settings.smooth; $("setMulti").checked = settings.multi; $("settings").showModal(); };
+$("settings").addEventListener("close", () => {
+  settings = { fps: +$("setFps").value, smooth: +$("setSmooth").value, multi: $("setMulti").checked };
+  localStorage.setItem("emx-settings", JSON.stringify(settings)); stabs = [newStab(), newStab(), newStab()]; status("设置已保存");
+});
+document.querySelectorAll("#presetSeg button").forEach((b) => (b.onclick = async () => {
+  if (b.dataset.p === preset || !detector) return; const was = running; stopCamera();
+  preset = b.dataset.p; localStorage.setItem("emx-preset", preset); await loadModel(preset);
+  $("head").textContent = "准备就绪"; status("已切换：" + cfg.name); if (was) startCamera();
+}));
 $("startBtn").onclick = () => (running ? stopCamera() : startCamera());
 $("switchBtn").onclick = () => { facing = facing === "user" ? "environment" : "user"; startCamera(); };
 $("fileInput").onchange = (e) => e.target.files[0] && runOnImage(e.target.files[0]);
+$("shotBtn").onclick = snapshot;
+$("reportBtn").onclick = openReport;
+addEventListener("resize", () => { drawTimeline(); drawRadar(); });
 init();

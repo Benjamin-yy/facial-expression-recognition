@@ -43,6 +43,11 @@ class ResponsiveLayoutTest {
                 assertTrue("Action outside row",button.right<=controls.width)
             }
             assertEquals("灵犀EmoNexus",activity.getString(R.string.app_name))
+            val preview=activity.findViewById<View>(R.id.previewCard)
+            val result=activity.findViewById<View>(R.id.resultCard)
+            val pos=IntArray(2);val rpos=IntArray(2);preview.getLocationInWindow(pos);result.getLocationInWindow(rpos)
+            assertTrue("Result bar must not cover the camera at "+w+"x"+h, rpos[1]>=pos[1]+preview.height)
+            if(w<700) assertTrue("Camera too small at "+w+"x"+h+": "+preview.height, preview.height>=minOf(h*0.42f, w*1.3f))
             assertEquals(if(w>=700)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL,
                 activity.findViewById<LinearLayout>(R.id.contentColumns).orientation)
             val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)

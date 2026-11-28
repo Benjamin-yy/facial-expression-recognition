@@ -1,0 +1,64 @@
+{
+  "name": "B0(v2.0)+MobileFaceNet 融合",
+  "preset": "balanced",
+  "version": "2.2",
+  "inputs": [
+    {
+      "name": "input_224",
+      "size": 224
+    },
+    {
+      "name": "input_112",
+      "size": 112
+    }
+  ],
+  "output": "probs",
+  "classes": [
+    "anger",
+    "contempt",
+    "disgust",
+    "fear",
+    "happiness",
+    "sadness",
+    "surprise",
+    "neutral"
+  ],
+  "classes_zh": [
+    "生气",
+    "轻蔑",
+    "厌恶",
+    "恐惧",
+    "开心",
+    "悲伤",
+    "惊讶",
+    "平静"
+  ],
+  "neutral_class": "neutral",
+  "mean": [
+    0.48500001430511475,
+    0.4560000002384186,
+    0.4059999883174896
+  ],
+  "std": [
+    0.2290000021457672,
+    0.2240000069141388,
+    0.22499999403953552
+  ],
+  "crop_scale": 1.25,
+  "align": "rotate",
+  "apply_softmax": false,
+  "model_file": "emotion.onnx",
+  "gate": {
+    "min_confidence": 0.45,
+    "weak_neutral": 0.25,
+    "ema_alpha": 0.3,
+    "vote_window": 5,
+    "hysteresis_frames": 3
+  },
+  "sha256": "17a29fff9479a59e71db7cf0042365c4cb3cafa3b8e04785e86c2056ed9af0c3",
+  "sources": {
+    "b0": "v2.0 EmoNexus model (HSEmotion enet_b0_8_va_mtl fine-tuned), docs/model/emotion.onnx",
+    "mbf": "https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/mbf_va_mtl.onnx",
+    "mbf_license": "EmotiEffLib Apache-2.0"
+  }
+}

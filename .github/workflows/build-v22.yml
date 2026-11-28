@@ -1,0 +1,187 @@
+name: Build and release EmoNexus v2.2
+
+# Dispatch on branch release/v2.1 (Actions → this workflow → "Use workflow from: release/v2.1"), so the Android job can
+# restore the cached v2.1 development signing identity (Actions caches are scoped to the branch that created them).
+# The code that is built is the commit given in `ref` (default: tag v2.2 on main).
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit / tag to build"
+        default: "v2.2"
+        required: true
+      tag:
+        description: "Release tag"
+        default: "v2.2"
+        required: true
+      publish:
+        description: "Create / update the GitHub release"
+        default: "true"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: emonexus-v22
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.inputs.ref }}" }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1 opencv-python-headless==4.10.0.84 Pillow==11.0.0
+      - name: Model files, stabiliser and session statistics
+        run: python apps/v22/test_v22.py
+
+  windows:
+    needs: checks
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.inputs.ref }}" }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Install dependencies
+        run: pip install numpy==1.26.4 Pillow==11.0.0 opencv-python==4.10.0.84 onnxruntime-directml==1.20.0 pyinstaller==6.11.1
+      - name: Source self-test and UI smoke test
+        run: |
+          python -m compileall -q apps/windows
+          python apps/v22/test_v22.py
+          python apps/windows/emonexus.py --selftest source-selftest.txt
+          if ($LASTEXITCODE -ne 0) { Get-Content -Encoding UTF8 source-selftest.txt; throw 'Source self-test failed' }
+          Get-Content -Encoding UTF8 source-selftest.txt
+          python apps/windows/emonexus.py --ui-smoke ui-validation
+          if ($LASTEXITCODE -ne 0) { throw 'UI self-test failed' }
+      - name: Build portable Windows application
+        working-directory: apps/windows
+        run: >-
+          pyinstaller --noconfirm --clean --windowed --name EmoNexus --icon assets/icon.ico
+          --add-data "assets;assets"
+          --exclude-module matplotlib --exclude-module scipy --exclude-module pandas
+          --exclude-module IPython --exclude-module pytest
+          emonexus.py
+      - name: Include models and verify packaged application
+        shell: pwsh
+        run: |
+          $d = 'apps/windows/dist/EmoNexus'
+          New-Item -ItemType Directory -Force "$d/model" | Out-Null
+          Copy-Item -Recurse docs/model/v22/balanced "$d/model/balanced"
+          Copy-Item -Recurse docs/model/v22/fast "$d/model/fast"
+          Copy-Item apps/v22/USAGE.md "$d/使用说明.md"
+          Copy-Item results/v22_eval.md "$d/模型评估.md"
+          Get-ChildItem -Recurse $d -Filter 'opencv_videoio_ffmpeg*.dll' | Remove-Item -ErrorAction SilentlyContinue
+          $p = Start-Process -FilePath "$d/EmoNexus.exe" -ArgumentList '--selftest packaged-selftest.txt' -WindowStyle Hidden -PassThru -Wait
+          Get-Content -Encoding UTF8 packaged-selftest.txt
+          if ($p.ExitCode -ne 0) { throw 'Packaged self-test failed' }
+          if (-not (Select-String -Path packaged-selftest.txt -Pattern 'SELFTEST OK' -Quiet)) { throw 'No self-test success marker' }
+          Compress-Archive -Path $d -DestinationPath EmoNexus-Windows-x64.zip
+          Get-Item EmoNexus-Windows-x64.zip | Select-Object Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v22-windows
+          path: |
+            EmoNexus-Windows-x64.zip
+            source-selftest.txt
+            packaged-selftest.txt
+            ui-validation/
+
+  android:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.inputs.ref }}" }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Locate development signing identity
+        id: signing
+        working-directory: apps/android
+        run: |
+          signing_file=$(gradle -q :app:signingPath --no-daemon | sed -n 's/^SIGNING_FILE=//p' | tail -1)
+          test -n "$signing_file"
+          echo "path=$signing_file" >> "$GITHUB_OUTPUT"
+      - name: Restore the v2.1 signing identity (same key so v2.1 upgrades in place)
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.signing.outputs.path }}
+          key: emonexus-v21-stable-development-signing-v2
+      - name: Refuse to sign with a different key
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          echo "v2.1 signing identity not available in this run (dispatch the workflow on branch release/v2.1)."
+          exit 1
+      - name: Bundle models
+        run: |
+          mkdir -p apps/android/app/src/main/assets/model
+          cp -r docs/model/v22/balanced docs/model/v22/fast apps/android/app/src/main/assets/model/
+      - name: Build and test Android
+        working-directory: apps/android
+        env:
+          VERSION_NAME: '2.2'
+        run: |
+          export VERSION_CODE=$((1000 + ${{ github.run_number }}))
+          gradle testReleaseUnitTest assembleRelease lintRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk ../../EmoNexus-Android.apk
+          unzip -l ../../EmoNexus-Android.apk | grep 'assets/model/'
+      - name: Verify the APK is signed with the same certificate as v2.1
+        run: |
+          apksigner=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
+          gh release download v2.1 -R "$GITHUB_REPOSITORY" -p EmoNexus-Android.apk -O v21.apk
+          a=$($apksigner verify --print-certs v21.apk | grep 'SHA-256 digest' | head -1)
+          b=$($apksigner verify --print-certs EmoNexus-Android.apk | grep 'SHA-256 digest' | head -1)
+          echo "v2.1: $a"; echo "v2.2: $b"
+          test -n "$a" && test "$a" = "$b"
+          aapt=$(ls $ANDROID_HOME/build-tools/*/aapt | sort -V | tail -1)
+          $aapt dump badging v21.apk | head -1; $aapt dump badging EmoNexus-Android.apk | head -1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v22-android-reports
+          path: |
+            apps/android/app/build/reports/
+            apps/android/app/build/test-results/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v22-android
+          path: EmoNexus-Android.apk
+
+  release:
+    if: github.event.inputs.publish == 'true'
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.inputs.ref }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: v22-windows, path: out }
+      - uses: actions/download-artifact@v4
+        with: { name: v22-android, path: out }
+      - name: Publish
+        run: |
+          case "$TAG" in v1.0|v2.0|v2.1) echo "Refusing to touch $TAG"; exit 1;; esac
+          ls -la out
+          sha=$(git rev-parse HEAD)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/EmoNexus-Android.apk out/EmoNexus-Windows-x64.zip --clobber
+            gh release edit "$TAG" --title "EmoNexus（灵犀）$TAG" --notes-file apps/v22/RELEASE_NOTES.md --latest
+          else
+            gh release create "$TAG" out/EmoNexus-Android.apk out/EmoNexus-Windows-x64.zip --verify-tag --target "$sha" \
+              --title "EmoNexus（灵犀）$TAG" --notes-file apps/v22/RELEASE_NOTES.md --latest
+          fi
+          gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"'

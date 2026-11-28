@@ -1,0 +1,12 @@
+{
+  "balanced": {
+    "size_mb": 12.33,
+    "cpu_ms_median": 49.0,
+    "sha256": "17a29fff9479a59e71db7cf0042365c4cb3cafa3b8e04785e86c2056ed9af0c3"
+  },
+  "fast": {
+    "size_mb": 4.18,
+    "cpu_ms_median": 13.1,
+    "sha256": "1015aa4d247d97c9f67185bb800486f988efe7d6b2ccc518c50e9914571bafe8"
+  }
+}

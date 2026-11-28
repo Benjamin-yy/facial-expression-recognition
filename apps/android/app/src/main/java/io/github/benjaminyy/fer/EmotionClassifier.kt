@@ -29,7 +29,13 @@ class ModelConfig(
     val cropScale: Float,
     val applySoftmax: Boolean,
     val modelFile: String,
-    val align: Boolean,
+    val align: String,          // "rotate" (v2.2: level eyes, square crop), "template" (v2.1 112px template), "none"
+    val minConfidence: Float = 0.45f,
+    val weakNeutral: Float = 0.25f,
+    val emaAlpha: Float = 0.3f,
+    val voteWindow: Int = 5,
+    val hysteresis: Int = 3,
+    val name: String = "",
 ) {
     companion object {
         private val ZH = mapOf(
@@ -59,6 +65,9 @@ class ModelConfig(
             val za = o.optJSONArray("classes_zh")
             val zh = if (za != null && za.length() == classes.size) List(za.length()) { za.getString(it) }
             else classes.map { ZH[it] ?: it }
+            val alignRaw = o.opt("align")
+            val align = when (alignRaw) { is String -> alignRaw; true -> "template"; else -> "none" }
+            val g = o.optJSONObject("gate") ?: JSONObject()
             return ModelConfig(
                 inputs, o.optString("output", "probs"), classes, zh,
                 floats(o, "mean", floatArrayOf(0.485f, 0.456f, 0.406f)),
@@ -66,14 +75,17 @@ class ModelConfig(
                 o.optDouble("crop_scale", 1.15).toFloat(),
                 o.optBoolean("apply_softmax", false),
                 o.optString("model_file", "emotion.onnx"),
-                o.optBoolean("align", false),
+                align,
+                g.optDouble("min_confidence", 0.45).toFloat(), g.optDouble("weak_neutral", 0.25).toFloat(),
+                g.optDouble("ema_alpha", 0.3).toFloat(), g.optInt("vote_window", 5), g.optInt("hysteresis_frames", 3),
+                o.optString("name", preset),
             )
         }
     }
 }
 
 /** ONNX Runtime 表情分类器。只在同一个后台线程里使用；不用时 close() 释放内存。 */
-class EmotionClassifier(ctx: Context, preset: String = "balanced") : AutoCloseable {
+class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String = "xnnpack") : AutoCloseable {
     val cfg = ModelConfig.load(ctx, preset)
     private val env = OrtEnvironment.getEnvironment()
     private var session: OrtSession?
@@ -83,13 +95,31 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced") : AutoCloseab
 
     init {
         val file = copyModel(ctx, "model/$preset/${cfg.modelFile}")
-        val opts = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(max(1, minOf(4, Runtime.getRuntime().availableProcessors())))
+        val threads = max(1, minOf(4, Runtime.getRuntime().availableProcessors()))
+        fun options(ep: String) = OrtSession.SessionOptions().apply {
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            when (ep) {
+                // XNNPACK has its own thread pool; keep ORT's pool at 1 so the two don't compete
+                "xnnpack" -> { setIntraOpNumThreads(1); addXnnpack(mapOf("intra_op_num_threads" to threads.toString())) }
+                "nnapi" -> { setIntraOpNumThreads(threads); addNnapi() }
+                else -> setIntraOpNumThreads(threads)
+            }
         }
-        val s = try { env.createSession(file.absolutePath, opts) } finally { opts.close() }
+        var created: OrtSession? = null
+        var used = "CPU"
+        for (ep in listOf(accel, "cpu").distinct()) {
+            val opts = try { options(ep) } catch (e: Throwable) { null } ?: continue
+            try {
+                created = env.createSession(file.absolutePath, opts)
+                used = when (ep) { "xnnpack" -> "XNNPACK"; "nnapi" -> "NNAPI"; else -> "CPU" }
+                break
+            } catch (e: Throwable) {
+                android.util.Log.w("FER", "execution provider $ep unavailable, falling back", e)
+            } finally { opts.close() }
+        }
+        val s = created ?: throw IllegalStateException("无法加载模型")
         session = s
-        provider = "CPU"
+        provider = used
         val names = s.inputNames.toList()
         inputs = if (cfg.inputs.all { it.first in names } || names.size != 1) cfg.inputs
         else listOf(names[0] to cfg.inputs[0].second)   // 配置里的输入名对不上时，用模型实际的输入名
@@ -98,12 +128,13 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced") : AutoCloseab
 
     /** 模型从 assets 复制到私有目录再加载，避免把整个模型读进 Java 堆（大模型时更省内存）。 */
     private fun copyModel(ctx: Context, asset: String): File {
-        val dst = File(ctx.filesDir, "emotion.onnx")
-        val stamp = File(ctx.filesDir, "emotion.stamp")
+        val tag = asset.replace('/', '_')
+        val dst = File(ctx.filesDir, "$tag")
+        val stamp = File(ctx.filesDir, "$tag.stamp")
         val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
         val want = "${pi.lastUpdateTime}:$asset"
         if (!dst.exists() || !stamp.exists() || stamp.readText() != want) {
-            val tmp = File(ctx.filesDir, "emotion.onnx.tmp")
+            val tmp = File(ctx.filesDir, "$tag.tmp")
             ctx.assets.open(asset).use { inp -> tmp.outputStream().use { inp.copyTo(it, 1 shl 16) } }
             check(tmp.renameTo(dst)) { "Cannot install model asset" }
             stamp.writeText(want)
@@ -113,7 +144,32 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced") : AutoCloseab
 
     /** 正方形裁剪（中心=人脸框中心，边长=max(w,h)*cropScale，越界补黑），与网页版 docs/app.js 一致。 */
     private fun crop(src: Bitmap, box: RectF, size: Int, landmarks: List<FaceLandmark>): Bitmap {
-        if (cfg.align) {
+        if (cfg.align == "rotate") {
+            // v2.2: level the eyes, then square crop of side max(w,h)*crop_scale centred on the face box
+            val byType = landmarks.associate { it.landmarkType to it.position }
+            val eyes = listOfNotNull(byType[FaceLandmark.LEFT_EYE], byType[FaceLandmark.RIGHT_EYE]).sortedBy { it.x }
+            if (eyes.size == 2) {
+                val angle = Math.toDegrees(kotlin.math.atan2((eyes[1].y - eyes[0].y).toDouble(), (eyes[1].x - eyes[0].x).toDouble())).toFloat()
+                if (kotlin.math.abs(angle) < 45f) {
+                    val side = max(box.width(), box.height()) * cfg.cropScale
+                    var stage = size
+                    while (stage * 2 <= side && stage * 2 <= 1024) stage *= 2
+                    val m = Matrix()
+                    m.postTranslate(-box.centerX(), -box.centerY())
+                    m.postRotate(-angle)
+                    m.postScale(stage / side, stage / side)
+                    m.postTranslate(stage / 2f, stage / 2f)
+                    var out = Bitmap.createBitmap(stage, stage, Bitmap.Config.ARGB_8888)
+                    Canvas(out).apply { drawColor(Color.BLACK); drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)) }
+                    while (out.width > size) {
+                        val n = Bitmap.createScaledBitmap(out, out.width / 2, out.height / 2, true)
+                        out.recycle(); out = n
+                    }
+                    return out
+                }
+            }
+        }
+        if (cfg.align == "template") {
             val byType = landmarks.associate { it.landmarkType to it.position }
             val eyes = listOfNotNull(byType[FaceLandmark.LEFT_EYE], byType[FaceLandmark.RIGHT_EYE]).sortedBy { it.x }
             val mouth = listOfNotNull(byType[FaceLandmark.MOUTH_LEFT], byType[FaceLandmark.MOUTH_RIGHT]).sortedBy { it.x }

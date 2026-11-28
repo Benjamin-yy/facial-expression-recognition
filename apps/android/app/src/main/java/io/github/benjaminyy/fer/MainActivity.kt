@@ -77,8 +77,10 @@ import kotlin.math.roundToInt
 class MainActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "FER"
-        private const val MIN_FRAME_MS = 110L     // 最多约 20 FPS（分析和界面刷新都不超过这个频率）
-        private const val SMOOTH = 0.6f          // 概率指数平滑，与网页版一致
+        private const val MIN_FRAME_MS = 50L      // 绝对上限约 20 FPS；实际上限由设置中的帧率决定
+        private val FPS_CHOICES = intArrayOf(10, 15, 20)
+        private val SMOOTH_NAMES = arrayOf("灵敏", "标准", "平稳")
+        private val SMOOTH_STRENGTH = floatArrayOf(0.6f, 1f, 1.6f)
 
         /** 每类情绪的表情符号和颜色（Apple 系统色） */
         private val EMOJI = mapOf(
@@ -105,6 +107,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var topLabel: TextView
     private lateinit var topSub: TextView
     private lateinit var topConf: TextView
+    private lateinit var stateChip: TextView
+    private lateinit var fpsTag: TextView
     private lateinit var status: TextView
     private lateinit var startBtn: TextView
     private lateinit var switchBtn: TextView
@@ -132,9 +136,15 @@ class MainActivity : AppCompatActivity() {
     // 所有模型推理都在这一个后台线程里做；分类器只在这个线程创建/使用/释放
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private var classifier: EmotionClassifier? = null
-    private var smoothed: FloatArray? = null
+    private val stabilizers = mutableListOf<Stabilizer>()
     private var lastFrame = 0L
     private var fps = 0f
+    private var lastCenters = listOf<android.graphics.PointF>()
+    private val prefs by lazy { getSharedPreferences("emonexus", MODE_PRIVATE) }
+    private var maxFps = 15
+    private var smoothIndex = 1
+    @Volatile private var multiFace = false
+    private var accel = "xnnpack"
 
     private var detector: FaceDetector? = null
     private var cameraProvider: ProcessCameraProvider? = null
@@ -142,8 +152,6 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var cameraWanted = false
     @Volatile private var cameraActive = false
 
-    private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) startCamera() else {
@@ -173,21 +181,25 @@ class MainActivity : AppCompatActivity() {
         topLabel = findViewById(R.id.topLabel)
         topSub = findViewById(R.id.topSub)
         topConf = findViewById(R.id.topConf)
+        stateChip = findViewById(R.id.stateChip)
+        fpsTag = findViewById(R.id.fpsTag)
         status = findViewById(R.id.status)
         startBtn = findViewById(R.id.startBtn)
         switchBtn = findViewById(R.id.switchBtn)
         pickBtn = findViewById(R.id.pickBtn)
 
         findViewById<View>(R.id.previewCard).clipToOutline = true   // 取景画面裁成圆角
-        selectedPreset = getPreferences(MODE_PRIVATE).getString("preset", "balanced") ?: "balanced"
+        selectedPreset = prefs.getString("preset", "balanced") ?: "balanced"
+        maxFps = prefs.getInt("fps", 15); smoothIndex = prefs.getInt("smooth", 1).coerceIn(0, 2)
+        multiFace = prefs.getBoolean("multi", false); accel = prefs.getString("accel", "xnnpack") ?: "xnnpack"
         cfg = ModelConfig.load(this, selectedPreset)
         require(cfg.classes == EmotionArt.CLASSES)
         timelineView = EmotionChart(this)
-        findViewById<LinearLayout>(R.id.timelineHolder).addView(timelineView, LinearLayout.LayoutParams(-1, (95 * resources.displayMetrics.density).toInt()))
+        findViewById<LinearLayout>(R.id.timelineHolder).addView(timelineView, LinearLayout.LayoutParams(-1, (130 * resources.displayMetrics.density).toInt()))
         portraitView = EmotionChart(this, true)
         findViewById<LinearLayout>(R.id.portraitHolder).addView(portraitView, LinearLayout.LayoutParams(-1, (250 * resources.displayMetrics.density).toInt()))
         portraitStats = findViewById(R.id.portraitStats)
-        emoColors = IntArray(cfg.classes.size) { ContextCompat.getColor(this, COLOR[cfg.classes[it]] ?: R.color.emo_neutral) }
+        emoColors = IntArray(cfg.classes.size) { EmotionArt.COLORS[it] }
         modelInfo = "模型 ${cfg.inputs.joinToString { "${it.first}(${it.second})" }} · ${cfg.classes.size} 类"
         buildBars()
 
@@ -207,6 +219,8 @@ class MainActivity : AppCompatActivity() {
             pickImage.launch("image/*")
         }
         tappable(findViewById(R.id.aboutBtn)) { showAbout() }
+        tappable(findViewById(R.id.settingsBtn)) { showSettings() }
+        tappable(findViewById(R.id.historyBtn)) { showHistory() }
         tappable(findViewById(R.id.modelBtn)) { chooseModel() }
         tappable(findViewById(R.id.screenshotBtn)) { saveScreenshot() }
         tappable(findViewById(R.id.reportBtn)) { openReport() }
@@ -291,35 +305,42 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun render(probs: FloatArray?) {
-        val recorded = sessionLog?.add(probs, SystemClock.elapsedRealtime(), sessionLog?.mode == "photo") ?: false
+    private fun render(r: Stabilizer.Result?, photo: Boolean = false) {
+        val probs = r?.probs
+        val recorded = sessionLog?.add(probs, SystemClock.elapsedRealtime(), photo, r?.index ?: -1) ?: false
         if (recorded) refreshPortrait()
         val secondary = ContextCompat.getColor(this, R.color.label_secondary)
         val labelColor = ContextCompat.getColor(this, R.color.label)
-        if (probs == null) {
+        if (r == null || probs == null || r.index < 0) {
             topLabel.text = "未检测到人脸"
-            topSub.text = ""
+            topSub.text = "请正对镜头，保持光线充足"
+            topEmoji.text = "🙂"
             lastTop = -1
             topConf.text = ""
-            rows.forEach { r -> animateRow(r, 0f) }
+            stateChip.visibility = View.GONE
+            rows.forEach { row -> animateRow(row, 0f) }
             highlight(-1, secondary, labelColor)
-            showResultCard(false)
             return
         }
+        val k = r.index
+        rows.forEachIndexed { i, row -> animateRow(row, probs.getOrElse(i) { 0f }) }
+        val uncertain = r.state == Stabilizer.State.UNCERTAIN
+        if (k != lastTop || uncertain != (lastTop == -2)) {
+            highlight(if (uncertain) -1 else k, secondary, labelColor)
+            topEmoji.text = if (uncertain) "…" else EmotionArt.EMOJI[k]
+            topEmoji.backgroundTintList = ColorStateList.valueOf(if (uncertain) ContextCompat.getColor(this, R.color.fill) else
+                Color.argb(60, Color.red(emoColors[k]), Color.green(emoColors[k]), Color.blue(emoColors[k])))
+            topConf.setTextColor(if (uncertain) secondary else emoColors[k])
+            topLabel.animate().cancel(); topLabel.alpha = .35f; topLabel.animate().alpha(1f).setDuration(220).start()
+            lastTop = if (uncertain) -2 else k
+        }
+        topLabel.text = Stabilizer.headline(r)
         var top = 0
         for (i in probs.indices) if (probs[i] > probs[top]) top = i
-        rows.forEachIndexed { i, r -> animateRow(r, probs.getOrElse(i) { 0f }) }
-        if (top != lastTop) {
-            highlight(top, secondary, labelColor)
-            topEmoji.text = EMOJI[cfg.classes[top]] ?: "🙂"
-
-            topLabel.text = cfg.classesZh[top]
-            topConf.setTextColor(emoColors[top])
-            lastTop = top
-        }
-        topSub.text = cfg.classes[top].replaceFirstChar { it.uppercase() }
-        topConf.text = "${(probs[top] * 100).roundToInt()}%"
-        showResultCard(true)
+        topSub.text = cfg.classesZh[k] + " · " + cfg.classes[k] + if (top != k) "  ｜ 最高 " + cfg.classesZh[top] + " " + (probs[top] * 100).roundToInt() + "%" else ""
+        topConf.text = "${(probs[k] * 100).roundToInt()}%"
+        val chip = when (r.state) { Stabilizer.State.CHANGING -> "变化中"; Stabilizer.State.WEAK -> "表情较弱"; Stabilizer.State.UNCERTAIN -> "置信度低"; else -> "" }
+        stateChip.text = chip; stateChip.visibility = if (chip.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun highlight(top: Int, secondary: Int, labelColor: Int) {
@@ -340,21 +361,15 @@ class MainActivity : AppCompatActivity() {
         if (r.pct.text.toString() != value) r.pct.text = value
     }
 
-    private fun showResultCard(show: Boolean) {
-        if (show && resultCard.visibility != View.VISIBLE) {
-            resultCard.alpha = 0f
-            resultCard.translationY = 24f * resources.displayMetrics.density
-            resultCard.visibility = View.VISIBLE
-            resultCard.animate().alpha(1f).translationY(0f).setDuration(280).setInterpolator(DecelerateInterpolator()).start()
-        } else if (!show && resultCard.visibility == View.VISIBLE) {
-            resultCard.animate().alpha(0f).setDuration(180).withEndAction { resultCard.visibility = View.INVISIBLE }.start()
-        }
-    }
+    private fun showResultCard(show: Boolean) { /* v2.2: result bar lives outside the camera view and stays visible */ }
 
     private fun resetResults() {
         lastTop = -1
-        topLabel.text = "—"
+        topLabel.text = "准备就绪"
         topSub.text = "等待检测人脸"
+        topEmoji.text = "🙂"
+        stateChip.visibility = View.GONE
+        faceOverlay.clear()
         topConf.text = ""
         rows.forEach { animateRow(it, 0f) }
         highlight(-1, ContextCompat.getColor(this, R.color.label_secondary), ContextCompat.getColor(this, R.color.label))
@@ -369,8 +384,9 @@ class MainActivity : AppCompatActivity() {
             setGravity(Gravity.BOTTOM)
         }
         val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { null }
-        d.findViewById<TextView>(R.id.aboutVersion)?.text = "EmoNexus"
-        d.findViewById<TextView>(R.id.aboutModel)?.text = presetName() + "\n" + cfg.classesZh.joinToString(" · ")
+        d.findViewById<TextView>(R.id.aboutVersion)?.text = "EmoNexus " + (ver ?: "2.2") + " · 端侧实时情感感知"
+        d.findViewById<TextView>(R.id.aboutModel)?.text = presetName() + "\n" + cfg.classesZh.joinToString(" · ") +
+            "\n\n模型：v2.0 EfficientNet-B0（HSEmotion 骨干）+ EmotiEffLib MobileFaceNet（Apache-2.0）\n画面只在本机处理，不上传"
         d.findViewById<View>(R.id.aboutDone)?.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             d.dismiss()
@@ -392,8 +408,9 @@ class MainActivity : AppCompatActivity() {
         }
         classifier?.let { return it }
         runOnUiThread { status.text = "准备中…" }
-        val c = EmotionClassifier(applicationContext, selectedPreset)
+        val c = EmotionClassifier(applicationContext, selectedPreset, accel)
         classifier = c
+        runOnUiThread { status.text = presetName() + " · " + c.provider }
 
         return c
     }
@@ -402,31 +419,13 @@ class MainActivity : AppCompatActivity() {
         worker.execute {
             classifier?.close()
             classifier = null
-            smoothed = null
+            stabilizers.clear()
 
         }
     }
 
     private fun detect(bmp: Bitmap): List<Face> =
         Tasks.await(detector!!.process(InputImage.fromBitmap(bmp, 0)))
-
-    /** 在画面上画一个细的圆角人脸框（颜色随当前情绪变化） */
-    private fun annotate(src: Bitmap, face: Face?, top: Int): Bitmap {
-        val out = if (src.isMutable) src else src.copy(Bitmap.Config.ARGB_8888, true)
-        if (face == null) return out
-        val c = Canvas(out)
-        val r = RectF(face.boundingBox)
-        val color = if (top >= 0) emoColors[top] else Color.WHITE
-        val sw = max(2f, out.width / 220f)
-        val radius = r.width() * 0.16f
-        glowPaint.color = Color.argb(70, Color.red(color), Color.green(color), Color.blue(color))
-        glowPaint.strokeWidth = sw * 3.5f
-        c.drawRoundRect(r, radius, radius, glowPaint)
-        boxPaint.color = Color.argb(235, Color.red(color), Color.green(color), Color.blue(color))
-        boxPaint.strokeWidth = sw
-        c.drawRoundRect(r, radius, radius, boxPaint)
-        return out
-    }
 
     // ---------------- 摄像头 ----------------
     private fun requestCamera() {
@@ -468,7 +467,7 @@ class MainActivity : AppCompatActivity() {
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                     .build()
                 val front = facing == CameraSelector.LENS_FACING_FRONT
-                worker.execute { smoothed = null }
+                worker.execute { stabilizers.clear(); lastCenters = emptyList() }
                 analysis.setAnalyzer(worker) { proxy -> analyze(proxy, front) }
                 val preview = Preview.Builder().build().also { it.setSurfaceProvider(cameraPreview.surfaceProvider) }
                 provider.bindToLifecycle(this, sel(facing), preview, analysis)
@@ -495,19 +494,33 @@ class MainActivity : AppCompatActivity() {
         cameraProvider?.unbindAll()
         setStartState(false)
         cameraPreview.visibility = View.GONE
-        faceOverlay.visibility = View.GONE
+        fpsTag.visibility = View.GONE
         latestFrame?.let { view.setImageBitmap(it); view.visibility = View.VISIBLE }
+        faceOverlay.fillCenter = false   // the still frame is shown fitCenter
         if (wasOn) {
-            status.text = "已停止"
+            status.text = "已停止 · 相机与模型已释放"
+            releaseModels()
         }
     }
+
+    private fun newStabilizer() = Stabilizer.fromConfig(cfg, SMOOTH_STRENGTH[smoothIndex])
+
+    /** Keeps each stabiliser attached to the nearest face of the previous frame (multi-face mode). */
+    private fun orderFaces(faces: List<Face>): List<Face> {
+        if (faces.size < 2 || lastCenters.isEmpty()) return faces
+        return faces.sortedBy { f -> lastCenters.minOf { c -> kotlin.math.hypot(f.boundingBox.exactCenterX() - c.x, f.boundingBox.exactCenterY() - c.y) } }
+    }
+
+    private fun tagFor(r: Stabilizer.Result): String =
+        if (r.state == Stabilizer.State.UNCERTAIN || r.probs == null) "识别中…" else cfg.classesZh[r.index] + " " + (r.probs[r.index] * 100).roundToInt() + "%"
 
     private fun analyze(proxy: ImageProxy, front: Boolean) {
         try {
             if (!cameraActive) return
             val token = generation
             val now = SystemClock.elapsedRealtime()
-            if (now - lastFrame < analysisIntervalMs || uiPending) return
+            val minInterval = maxOf(analysisIntervalMs, 1000L / maxFps)
+            if (now - lastFrame < minInterval || uiPending) return
             val workStarted = SystemClock.elapsedRealtime()
             val dt = (now - lastFrame).coerceAtLeast(1)
             lastFrame = now
@@ -515,39 +528,36 @@ class MainActivity : AppCompatActivity() {
             val raw = proxy.toBitmap()
             val m = Matrix()
             m.postRotate(proxy.imageInfo.rotationDegrees.toFloat())
-            if (front) m.postScale(-1f, 1f)      // 前置镜像显示（模型内部已做翻转 TTA，不影响结果）
+            if (front) m.postScale(-1f, 1f)      // 前置镜像显示（精度模型内部已做翻转 TTA）
             val bmp = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
             if (bmp !== raw) raw.recycle()
-            val faces = detect(bmp)
-            val face = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
-            var top = -1
-            if (face != null) {        // 只有检测到人脸才跑表情模型
-                val p = cls.predict(bmp, RectF(face.boundingBox), face.allLandmarks)
-                val s = smoothed
-                smoothed = if (s == null || s.size != p.size) p else FloatArray(p.size) { SMOOTH * s[it] + (1 - SMOOTH) * p[it] }
-                val sp = smoothed!!
-                top = 0
-                for (i in sp.indices) if (sp[i] > sp[top]) top = i
-            } else {
-                smoothed = null
+            val detected = detect(bmp).sortedByDescending { it.boundingBox.width() * it.boundingBox.height() }
+            val faces = orderFaces(detected.take(if (multiFace) 3 else 1))
+            while (stabilizers.size < 3) stabilizers += newStabilizer()
+            val results = faces.mapIndexed { i, face -> stabilizers[i].update(cls.predict(bmp, RectF(face.boundingBox), face.allLandmarks)) }
+            for (i in faces.size until stabilizers.size) stabilizers[i].update(null)
+            lastCenters = faces.map { android.graphics.PointF(it.boundingBox.exactCenterX(), it.boundingBox.exactCenterY()) }
+            val overlay = faces.mapIndexed { i, f ->
+                val r = results[i]
+                FaceOverlay.Face(RectF(f.boundingBox), tagFor(r), if (r.state == Stabilizer.State.UNCERTAIN) Color.WHITE else emoColors[r.index])
             }
-            val out = annotate(bmp, face, top)
-            if (out !== bmp) bmp.recycle()
-            val probs = smoothed?.copyOf()
-            val faceBox = face?.let { RectF(it.boundingBox) }
-            val color = if (top >= 0) emoColors[top] else Color.WHITE
+            val main = results.firstOrNull()
             val workMs = SystemClock.elapsedRealtime() - workStarted
+            fps = if (fps == 0f) 1000f / dt else .9f * fps + .1f * 1000f / dt
             analysisIntervalMs = (workMs * 11 / 10).coerceIn(MIN_FRAME_MS, 280L)
+            val info = "${fps.roundToInt()} fps · ${workMs} ms"
             uiPending = true
             runOnUiThread {
                 try {
                     if (cameraActive && token == generation) {
                         val old = latestFrame
-                        latestFrame = out
-                        faceOverlay.update(faceBox, out.width, out.height, color)
-                        render(probs)
-                        old?.takeIf { it !== out && !it.isRecycled }?.recycle()
-                    } else out.recycle()
+                        latestFrame = bmp
+                        faceOverlay.fillCenter = true
+                        faceOverlay.update(overlay, bmp.width, bmp.height)
+                        fpsTag.text = info; fpsTag.visibility = View.VISIBLE
+                        render(main)
+                        old?.takeIf { it !== bmp && !it.isRecycled }?.recycle()
+                    } else bmp.recycle()
                 } finally { uiPending = false }
             }
         } catch (e: Exception) {
@@ -568,7 +578,7 @@ class MainActivity : AppCompatActivity() {
         val token = ++generation
         placeholder.visibility = View.GONE
         cameraPreview.visibility = View.GONE
-        faceOverlay.visibility = View.GONE
+        faceOverlay.clear()
         view.visibility = View.VISIBLE
         view.scaleType = ImageView.ScaleType.FIT_CENTER
         status.text = "正在识别…"
@@ -576,25 +586,22 @@ class MainActivity : AppCompatActivity() {
             try {
                 val cls = ensureModels()
                 val bmp = decodeImage(uri)
-                val faces = detect(bmp)
-                val face = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
-                var probs: FloatArray? = null
-                var top = -1
-                if (face != null) {
-                    val p = cls.predict(bmp, RectF(face.boundingBox), face.allLandmarks)
-                    probs = p
-                    top = 0
-                    for (i in p.indices) if (p[i] > p[top]) top = i
-                }
-                val out = annotate(bmp, face, top)
+                val faces = detect(bmp).sortedByDescending { it.boundingBox.width() * it.boundingBox.height() }.take(if (multiFace) 3 else 1)
+                val results = faces.map { f -> newStabilizer().single(cls.predict(bmp, RectF(f.boundingBox), f.allLandmarks)) }
+                val overlay = faces.mapIndexed { i, f -> FaceOverlay.Face(RectF(f.boundingBox), tagFor(results[i]),
+                    if (results[i].state == Stabilizer.State.UNCERTAIN) Color.WHITE else emoColors[results[i].index]) }
                 runOnUiThread {
                     if (token != generation) return@runOnUiThread
-                    latestFrame = out
-                    view.setImageBitmap(out)
-                    if (probs == null) { resetResults(); render(null) } else render(probs)
+                    latestFrame = bmp
+                    view.setImageBitmap(bmp)
+                    faceOverlay.visibility = View.VISIBLE
+                    faceOverlay.fillCenter = false
+                    faceOverlay.update(overlay, bmp.width, bmp.height)
+                    if (results.isEmpty()) { resetResults(); render(null) } else render(results[0], true)
                     finishSession()
-                    status.text = if (face == null) "未检测到人脸" else "识别完成"
+                    status.text = if (faces.isEmpty()) "未检测到人脸" else "识别完成 · ${faces.size} 张人脸"
                 }
+                releaseModels()
             } catch (e: Exception) {
                 Log.e(TAG, "photo", e)
                 runOnUiThread { status.text = "识别失败：${e.message}" }
@@ -628,18 +635,18 @@ class MainActivity : AppCompatActivity() {
 
 
     // ---------------- Sessions, exports and model selection ----------------
-    private fun presetName() = if (selectedPreset == "fast") "极速 · MobileFaceNet" else "精度 · DDAMFN++"
+    private fun presetName() = if (selectedPreset == "fast") "极速 · MobileFaceNet" else "精度 · B0+MobileFaceNet"
     private fun updateModelButton() { findViewById<TextView>(R.id.modelBtn).text = if (selectedPreset == "fast") "极速 ▾" else "精度 ▾" }
     private fun chooseModel() {
         AlertDialog.Builder(this).setTitle("识别模式")
-            .setSingleChoiceItems(arrayOf("精度 · DDAMFN++", "极速 · MobileFaceNet"), if (selectedPreset == "fast") 1 else 0) { dialog, which ->
+            .setSingleChoiceItems(arrayOf("精度 · B0 + MobileFaceNet 融合（推荐）", "极速 · MobileFaceNet（更省电）"), if (selectedPreset == "fast") 1 else 0) { dialog, which ->
                 stopCamera()
                 releaseModels()
                 selectedPreset = if (which == 1) "fast" else "balanced"
-                getPreferences(MODE_PRIVATE).edit().putString("preset", selectedPreset).apply()
+                prefs.edit().putString("preset", selectedPreset).apply()
                 cfg = ModelConfig.load(this, selectedPreset)
-                emoColors = IntArray(7) { EmotionArt.COLORS[it] }
-                modelInfo = presetName() + " · 7 类"
+                emoColors = IntArray(EmotionArt.N) { EmotionArt.COLORS[it] }
+                modelInfo = presetName() + " · ${EmotionArt.N} 类"
                 buildBars(); resetResults(); updateModelButton()
                 status.text = "已切换"
                 dialog.dismiss()
@@ -658,10 +665,11 @@ class MainActivity : AppCompatActivity() {
     private fun refreshPortrait() {
         timelineView.log = sessionLog; portraitView.log = sessionLog
         val s = sessionLog?.summary()
-        portraitStats.text = if (s == null || s.n == 0) "暂无记录"
-            else "有效采样 " + s.n + " 次  ·  观察 " + "%.1f".format(Locale.ROOT,s.duration) + " 秒\n平均分类置信度 " +
-                "%.1f%%".format(Locale.ROOT,s.confidence*100) + "  ·  类别切换 " + s.switches + " 次\n相邻预测稳定度 " +
-                (s.stability?.let { "%.1f%%".format(Locale.ROOT,it*100) } ?: "样本不足")
+        portraitStats.text = if (s == null || s.n == 0) "暂无记录。开始识别后，这里会实时生成八维画像与中文小结。"
+            else "有效采样 " + s.n + " 次  ·  观察 " + "%.1f".format(Locale.ROOT,s.duration) + " 秒\n平均置信度 " +
+                "%.0f%%".format(Locale.ROOT,s.confidence*100) + "  ·  预测稳定度 " +
+                (s.stability?.let { "%.0f%%".format(Locale.ROOT,it*100) } ?: "样本不足") + "  ·  标签切换 " +
+                (s.flipsPerMin?.let { "%.1f 次/分".format(Locale.ROOT,it) } ?: "样本不足") + "\n\n" + sessionLog!!.narrative()
     }
     private fun finishSession() {
         val original = sessionLog ?: return
@@ -731,7 +739,7 @@ class MainActivity : AppCompatActivity() {
             val pos = IntArray(2); root.getLocationInWindow(pos)
             try {
                 PixelCopy.request(window, Rect(pos[0],pos[1],pos[0]+root.width,pos[1]+root.height), image, { result ->
-                    if (result == PixelCopy.SUCCESS) saveBitmap(image)
+                    if (result == PixelCopy.SUCCESS) saveBitmap(EmotionArt.watermark(image))
                     else { image.recycle(); savePortrait() }
                 }, Handler(Looper.getMainLooper()))
             } catch (_: Exception) { image.recycle(); savePortrait() }
@@ -746,7 +754,7 @@ class MainActivity : AppCompatActivity() {
                     preview.recycle()
                 }
             }
-            saveBitmap(image)
+            saveBitmap(EmotionArt.watermark(image))
         }
     }
 
@@ -779,6 +787,65 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+    // ---------------- 设置与历史 ----------------
+    private fun showSettings() {
+        val dp = resources.displayMetrics.density
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding((22*dp).toInt(), (8*dp).toInt(), (22*dp).toInt(), 0) }
+        fun title(t: String) = TextView(this).apply { text = t; textSize = 13f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.label_secondary)); setPadding(0, (14*dp).toInt(), 0, (6*dp).toInt()) }
+        fun group(options: Array<String>, selected: Int): android.widget.RadioGroup = android.widget.RadioGroup(this).apply {
+            orientation = android.widget.RadioGroup.HORIZONTAL
+            options.forEachIndexed { i, o -> addView(android.widget.RadioButton(this@MainActivity).apply { text = o; id = 1000 + i; isChecked = i == selected }) }
+        }
+        box.addView(title("最高帧率"))
+        val fpsGroup = group(FPS_CHOICES.map { "$it fps" }.toTypedArray(), FPS_CHOICES.indexOf(maxFps).coerceAtLeast(1)); box.addView(fpsGroup)
+        box.addView(title("平滑程度（EMA + 5 帧投票 + 迟滞）"))
+        val smoothGroup = group(SMOOTH_NAMES, smoothIndex); box.addView(smoothGroup)
+        box.addView(title("推理加速（失败自动回退 CPU）"))
+        val accels = arrayOf("xnnpack", "nnapi", "cpu")
+        val accelGroup = group(arrayOf("XNNPACK", "NNAPI", "CPU"), accels.indexOf(accel).coerceAtLeast(0)); box.addView(accelGroup)
+        val multi = android.widget.CheckBox(this).apply { text = "多人识别（最多 3 张人脸，更耗电）"; isChecked = multiFace }
+        box.addView(title("人脸")); box.addView(multi)
+        box.addView(TextView(this).apply {
+            text = "最高概率低于 45% 时显示“识别中…”；表情较弱且“平静”概率不低时显示“平静”。"
+            textSize = 12f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.label_tertiary)); setPadding(0, (12*dp).toInt(), 0, 0)
+        })
+        AlertDialog.Builder(this).setTitle("设置").setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setPositiveButton("保存") { _, _ ->
+                maxFps = FPS_CHOICES[(fpsGroup.checkedRadioButtonId - 1000).coerceIn(0, 2)]
+                smoothIndex = (smoothGroup.checkedRadioButtonId - 1000).coerceIn(0, 2)
+                val newAccel = accels[(accelGroup.checkedRadioButtonId - 1000).coerceIn(0, 2)]
+                multiFace = multi.isChecked
+                prefs.edit().putInt("fps", maxFps).putInt("smooth", smoothIndex).putBoolean("multi", multiFace).putString("accel", newAccel).apply()
+                val reload = newAccel != accel
+                accel = newAccel
+                worker.execute { stabilizers.clear(); if (reload) { classifier?.close(); classifier = null } }
+                status.text = "设置已保存"
+            }.setNegativeButton("取消", null).show()
+    }
+
+    private fun showHistory() {
+        val dirs = (File(filesDir, "reports").listFiles()?.filter { File(it, "data.json").isFile } ?: emptyList()).sortedByDescending { it.name }.take(100)
+        if (dirs.isEmpty()) { AlertDialog.Builder(this).setTitle("历史记录").setMessage("还没有记录。停止识别后会自动保存一份报告。").setPositiveButton("好", null).show(); return }
+        val labels = dirs.map { d ->
+            try {
+                val o = org.json.JSONObject(File(d, "data.json").readText())
+                val means = o.getJSONArray("mean_probabilities")
+                var top = 0; for (i in 0 until means.length()) if (means.getDouble(i) > means.getDouble(top)) top = i
+                o.getString("started").substring(5, 16) + "  ·  " + (if (o.getString("mode") == "camera") "摄像头" else "照片") +
+                    "  ·  " + o.getDouble("duration").roundToInt() + " 秒  ·  " + EmotionArt.ZH.getOrElse(top) { "—" }
+            } catch (e: Exception) { d.name }
+        }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("历史记录").setItems(labels) { _, which ->
+            val dir = dirs[which]
+            val image = ImageView(this).apply { setImageURI(Uri.fromFile(File(dir, "portrait.png"))); adjustViewBounds = true }
+            AlertDialog.Builder(this).setTitle(labels[which]).setView(android.widget.ScrollView(this).apply { addView(image) })
+                .setPositiveButton("分享报告") { _, _ -> shareReport(dir) }
+                .setNeutralButton("删除") { _, _ -> dir.deleteRecursively(); status.text = "已删除" }
+                .setNegativeButton("关闭", null).show()
+        }.setNegativeButton("关闭", null).show()
+    }
+
     private fun adjustLayout(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
         val density=resources.displayMetrics.density
@@ -788,12 +855,15 @@ class MainActivity : AppCompatActivity() {
         val insights=findViewById<LinearLayout>(R.id.insightsColumn)
         columns.orientation=if(wide)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         val gap=(12*density).toInt()
-        capture.layoutParams=LinearLayout.LayoutParams(if(wide)0 else -1,-2,if(wide)1f else 0f).apply { marginEnd=if(wide)gap else 0 }
+        val available=if(wide)(width-36*density)*.58f else width-24*density
+        capture.layoutParams=LinearLayout.LayoutParams(if(wide)0 else -1,-2,if(wide)1.4f else 0f).apply { marginEnd=if(wide)gap else 0 }
         insights.layoutParams=LinearLayout.LayoutParams(if(wide)0 else -1,-2,if(wide)1f else 0f)
-        val available=if(wide)(width-44*density)/2f else width-32*density
-        val previewHeight=(available*.84f).coerceIn(190*density,minOf(410*density,max(190*density,height*.46f)))
+        // Camera as large as possible: everything except header, result bar and controls
+        val chrome=(56+20+72+76+24)*density
+        val maxH=max(200*density,height-chrome)
+        val previewHeight=if(wide) maxH else minOf(available*4f/3f,maxH)
         findViewById<View>(R.id.previewCard).layoutParams.let { it.height=previewHeight.toInt();findViewById<View>(R.id.previewCard).layoutParams=it }
-        portraitView.layoutParams=LinearLayout.LayoutParams(-1,(if(wide)230*density else minOf(260*density,available*.72f)).toInt())
+        portraitView.layoutParams=LinearLayout.LayoutParams(-1,(if(wide)230*density else minOf(280*density,available*.8f)).toInt())
     }
     override fun onConfigurationChanged(config: Configuration) {
         super.onConfigurationChanged(config)
