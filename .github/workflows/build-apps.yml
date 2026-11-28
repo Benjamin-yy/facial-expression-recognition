@@ -47,7 +47,7 @@ jobs:
       - name: PyInstaller
         working-directory: apps/windows
         run: >
-          pyinstaller --noconfirm --clean --windowed --name EmoNexus
+          pyinstaller --noconfirm --clean --windowed --name EmoNexus --icon assets/icon.ico
           --add-data "assets;assets"
           --exclude-module matplotlib --exclude-module scipy --exclude-module pandas
           --exclude-module IPython --exclude-module pytest --exclude-module setuptools

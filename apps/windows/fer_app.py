@@ -394,6 +394,13 @@ def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "--selftest":
         sys.exit(selftest(sys.argv[2]))
     root = tk.Tk()
+    try:  # 窗口/任务栏图标（与 exe 图标相同）
+        if sys.platform.startswith("win"):
+            root.iconbitmap(default=res_path("assets", "icon.ico"))
+        else:
+            root.iconphoto(True, tk.PhotoImage(file=res_path("assets", "icon.png")))
+    except Exception:
+        pass
     App(root)
     root.mainloop()
 

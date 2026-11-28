@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- iOS 系统色（浅色） -->
-    <color name="bg">#F2F2F7</color>
+    <color name="bg">#F4F5FB</color>
     <color name="surface">#FFFFFF</color>
     <color name="surface_glass">#C7FFFFFF</color>
     <color name="glass_stroke">#33FFFFFF</color>
     <color name="hairline">#1F3C3C43</color>
-    <color name="preview_bg">#E5E5EA</color>
+    <color name="preview_bg">#E6E9F8</color>
     <color name="label">#000000</color>
     <color name="label_secondary">#993C3C43</color>
     <color name="label_tertiary">#4D3C3C43</color>
     <color name="fill">#1F787880</color>
     <color name="fill_pressed">#33787880</color>
-    <color name="accent">#007AFF</color>
+    <color name="accent">#4F5BD5</color>
     <color name="on_accent">#FFFFFF</color>
     <color name="danger">#FF3B30</color>
 

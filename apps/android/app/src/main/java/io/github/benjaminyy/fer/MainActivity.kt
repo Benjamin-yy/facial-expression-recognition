@@ -206,7 +206,9 @@ class MainActivity : AppCompatActivity() {
         startBtn.setCompoundDrawablesRelativeWithIntrinsicBounds(
             null, ContextCompat.getDrawable(this, if (running) R.drawable.ic_stop else R.drawable.ic_play), null, null
         )
-        TextViewCompat.setCompoundDrawableTintList(startBtn, ColorStateList.valueOf(ContextCompat.getColor(this, R.color.on_accent)))
+        val fg = if (running) Color.WHITE else ContextCompat.getColor(this, R.color.on_accent)
+        startBtn.setTextColor(fg)
+        TextViewCompat.setCompoundDrawableTintList(startBtn, ColorStateList.valueOf(fg))
         startBtn.setBackgroundResource(if (running) R.drawable.control_stop else R.drawable.control_primary)
     }
 
