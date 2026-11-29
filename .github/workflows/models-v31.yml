@@ -1,0 +1,34 @@
+name: Verify licensed seven-class models on subject-disjoint color videos
+on:
+  push:
+    branches: [release/v2.1]
+    paths: ['.github/workflows/models-v31.yml','apps/v31/prepare_models.py','apps/v31/fetch_color.py','apps/v31/evaluate_color.py']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1 opencv-python-headless==4.10.0.84
+      - run: python apps/v31/prepare_models.py
+      - uses: actions/cache@v4
+        with:
+          path: apps/v31/color_data
+          key: emonexus-v31-ravdess-fixed-312-clips-r1
+      - run: python apps/v31/fetch_color.py
+      - run: python apps/v31/evaluate_color.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v31-models
+          path: apps/v31/model/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v31-audit-progress
+          path: |
+            apps/v31/candidates/conversion.json
+            apps/v31/color_data/manifest.json
