@@ -411,8 +411,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         d.findViewById<TextView>(R.id.aboutVersion)?.text = "EmoNexus"
-        d.findViewById<TextView>(R.id.aboutModel)?.text = "CMNet · TIP 2026 + SWSL\n" + cfg.classesZh.joinToString(" · ") +
-            "\n\n模型：v2.0 EfficientNet-B0（HSEmotion 骨干）+ EmotiEffLib MobileFaceNet（Apache-2.0）\n画面只在本机处理，不上传"
+        d.findViewById<TextView>(R.id.aboutModel)?.text = "CMNet · TIP 2026 + SWSL\n" + cfg.classesZh.joinToString(" · ")
         d.findViewById<View>(R.id.aboutDone)?.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             d.dismiss()

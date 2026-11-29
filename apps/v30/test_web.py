@@ -29,7 +29,12 @@ with sync_playwright() as p:
     data=dict(classes=classes,started='2026-11-29T00:00:00',model='UI test / synthetic data',mode='camera',
         markers=[dict(t=2,label='开场')],timeline=[dict(t=i*.5,k=3 if i<10 else 6,p=[.02,.02,.02,.88,.02,.02,.02] if i<10 else [.02,.02,.02,.02,.02,.02,.88]) for i in range(20)])
     template=(ROOT/'apps/shared/report.html').read_text(encoding='utf-8')
+    assert not errors,errors
+    page.close()
+    page=browser.new_page(viewport={'width':1040,'height':1000})
+    page.on('pageerror',lambda e:errors.append(str(e)))
     page.set_content(template.replace('__PAYLOAD__',json.dumps(data)))
+    assert not errors,errors
     assert page.locator('#momentBars .row').count()==7
     assert page.locator('#momentLabel').inner_text()=='开心'
     page.locator('#seek').evaluate("(el)=>{el.value='19';el.dispatchEvent(new Event('input'))}")

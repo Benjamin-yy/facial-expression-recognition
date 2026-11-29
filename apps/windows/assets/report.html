@@ -13,6 +13,7 @@
 </main>
 <script id="payload" type="application/json">__PAYLOAD__</script>
 <script>
+(()=>{
 const D=JSON.parse(document.getElementById('payload').textContent),C=['anger','disgust','fear','happiness','sadness','surprise','neutral'],Z=['生气','厌恶','恐惧','开心','悲伤','惊讶','平静'],colors=['#e5737a','#72ad86','#9d86c6','#eeb44f','#6f97cc','#ef9a6b','#9aa3b5'];
 const old=D.classes||C, remap=p=>C.map(c=>p?.[old.indexOf(c)]||0),normal=p=>{let s=p.reduce((a,b)=>a+b,0);return p.map(v=>s?v/s:0)},T=(D.timeline||[]).map(x=>{let p=x.p?normal(remap(x.p)):null;let label=old[x.k];return {t:x.t,p,k:p?(C.indexOf(label)>=0?C.indexOf(label):p.indexOf(Math.max(...p))):-1}}),V=T.filter(x=>x.p),means=V.length?C.map((_,i)=>V.reduce((a,b)=>a+b.p[i],0)/V.length):C.map(()=>0),duration=T.at(-1)?.t||0,top=means.indexOf(Math.max(...means));
 const el=id=>document.getElementById(id),pct=v=>(v*100).toFixed(1)+'%',fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -30,5 +31,6 @@ let M=C.map(()=>C.map(()=>0));for(let i=1;i<T.length;i++){let a=T[i-1],b=T[i];if
 function save(name,text,type){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function downloadJSON(){save('EmoNexus-session.json',JSON.stringify(D,null,2),'application/json')}
 function downloadCSV(){let rows=[['seconds','label',...C],...T.map(x=>[x.t,x.p?C[x.k]:'',...(x.p||C.map(()=>''))])];save('EmoNexus-timeline.csv','\ufeff'+rows.map(r=>r.join(',')).join('\r\n'),'text/csv;charset=utf-8')}
-window.onresize=draw;seek();
+window.onresize=draw;window.downloadCSV=downloadCSV;window.downloadJSON=downloadJSON;seek();
+})();
 </script></html>
