@@ -13,16 +13,19 @@ concurrency:
 jobs:
   models:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.11'}
-      - run: pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1 gdown==5.2.0 timm==1.0.22 pyarrow==19.0.1
-      - run: python apps/v30/prepare_release_models.py
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46228063987'
+          name: v30-models
+          path: apps/v30/model
+      - run: python apps/v30/verify_model_reuse.py
       - run: python apps/v30/test_v30.py
-      - run: python apps/v30/evaluate_models.py
       - uses: actions/upload-artifact@v4
         with: {name: v30-models, path: apps/v30/model/}
   legacy:

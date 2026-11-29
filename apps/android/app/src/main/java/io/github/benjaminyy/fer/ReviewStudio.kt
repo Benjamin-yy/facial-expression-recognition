@@ -37,7 +37,7 @@ class ReviewStudio(private val activity: Activity, private val share: (File)->Un
         dialog.window?.setLayout(-1,(activity.resources.displayMetrics.heightPixels*.88f).toInt())
     }
 
-    fun review(log: SessionLog) = viewer("时间轴回看", report(log.json()))
+    fun review(log: SessionLog, folder: File? = null) = viewer("时间轴回看", report(log.json()), folder)
 
     fun archive() {
         val folders=(File(activity.filesDir,"reports").listFiles()?.filter { File(it,"data.json").isFile } ?: emptyList())

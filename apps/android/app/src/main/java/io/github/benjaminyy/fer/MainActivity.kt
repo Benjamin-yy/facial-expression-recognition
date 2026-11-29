@@ -732,12 +732,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun openReport() {
         if(cameraWanted)stopCamera()
-        sessionLog?.takeIf { it.summary().n>0 }?.let { studio.review(it.snapshot()) } ?: run { status.text="暂无记录" }
+        finishSession()
+        val log=sessionLog
+        if(log==null || log.summary().n==0) { status.text="暂无记录";return }
+        if(!reportReady) { pendingOpenReport=true;status.text="正在生成报告…";return }
+        studio.review(log.snapshot(),reportFolder)
     }
     private fun shareReport(dir: File) {
         val uris = arrayListOf<Uri>()
         for (name in listOf("report.html","portrait.png","data.json","timeline.csv").filter { File(dir,it).isFile })
             uris += FileProvider.getUriForFile(this, packageName + ".files",File(dir,name))
+        if (uris.isEmpty()) { status.text="正在生成报告…";return }
         val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
             type="*/*";putParcelableArrayListExtra(Intent.EXTRA_STREAM,uris)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
