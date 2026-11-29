@@ -2,7 +2,7 @@ name: Build and release EmoNexus v2.1
 
 on:
   push:
-    branches: [release/v2.1]
+    branches: [archive/v2.1-ci]
     paths: ['apps/**']
   workflow_dispatch:
 

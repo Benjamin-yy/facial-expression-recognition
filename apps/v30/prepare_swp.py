@@ -26,7 +26,7 @@ def main():
     state={k.replace('module.','').replace('_orig_mod.',''):v for k,v in ckpt['model'].items()}
     net=module.SWPNet(num_classes=7,pretrained=False,feat_dim=state['classifier.weight'].shape[1],use_eca=any('eca_s3.conv' in k for k in state),use_gcg=any('gcg.mlp' in k for k in state)).eval()
     x=torch.randn(1,3,112,112)
-    with torch.inference_mode():net(x) # initialise lazy GCG only; all weights are then replaced
+    with torch.no_grad():net(x) # initialise lazy GCG only; all weights are then replaced
     net.load_state_dict(state,strict=True);net.eval()
     class Seven(torch.nn.Module):
         def __init__(self):super().__init__();self.net=net;self.register_buffer('order',torch.tensor(ORDER))
