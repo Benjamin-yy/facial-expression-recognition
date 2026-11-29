@@ -23,6 +23,7 @@ class ModelRuntimeTest {
         for (preset in listOf("balanced","fast")) for (accelerator in listOf("cpu","xnnpack")) {
             val fixtures=allFixtures.getJSONArray(preset)
             EmotionClassifier(context,preset,accelerator).use { model ->
+                assertEquals("CPU",model.provider)
                 assertEquals(listOf("anger","disgust","fear","happiness","sadness","surprise","neutral"),model.cfg.classes)
                 for(i in 0 until fixtures.length()) {
                     val f=fixtures.getJSONObject(i);val rgb=f.getJSONArray("rgb")

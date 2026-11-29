@@ -41,6 +41,7 @@ def main():
     for preset,name in profiles.items():
         cfg=json.loads((ROOT/"candidates"/name/"config.json").read_text(encoding="utf-8"))
         cfg["model_file"]=f"../models/{name}/emotion.onnx";cfg["preset"]=preset
+        cfg["android_accelerators"]=["cpu"]
         assert cfg["classes"]==CLASSES and cfg["sha256"]==hashes[name]
         assert cfg["license"]=="Apache-2.0" and cfg["adaptive_min_face"]==0 and cfg["tta_flip"] is False
         assert report["results"][name]["test"]["examples"]==208

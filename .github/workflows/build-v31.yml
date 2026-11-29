@@ -196,9 +196,7 @@ jobs:
           disable-animations: true
           working-directory: apps/android
           script: |
-            gradle connectedDebugAndroidTest --no-daemon --stacktrace
-            adb logcat -d -s EmoNexusBench:I > ../../native-android-logcat.txt
-            cat ../../native-android-logcat.txt
+            bash -c 'set +e; gradle connectedDebugAndroidTest --no-daemon --stacktrace; code=$?; adb logcat -d > ../../native-android-logcat.txt; grep -E "EmoNexusBench|Fatal signal|Abort message|libc..abi" ../../native-android-logcat.txt || true; exit "$code"'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

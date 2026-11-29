@@ -159,7 +159,7 @@ class MainActivity : AppCompatActivity() {
     private var maxFps = 15
     private var smoothIndex = 1
     @Volatile private var multiFace = false
-    private var accel = "xnnpack"
+    private var accel = "cpu"
 
     private var detector: FaceDetector? = null
     private var cameraProvider: ProcessCameraProvider? = null
@@ -206,7 +206,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.previewCard).clipToOutline = true   // 取景画面裁成圆角
         selectedPreset = prefs.getString("preset_v31", "balanced") ?: "balanced"
         maxFps = prefs.getInt("fps", 15); smoothIndex = prefs.getInt("smooth", 1).coerceIn(0, 2)
-        multiFace = prefs.getBoolean("multi", false); accel = prefs.getString("accel", "xnnpack") ?: "xnnpack"
+        multiFace = prefs.getBoolean("multi", false); accel = "cpu"
         cfg = ModelConfig.load(this, selectedPreset)
         require(cfg.classes == EmotionArt.CLASSES)
         timelineView = EmotionChart(this)
@@ -825,16 +825,13 @@ class MainActivity : AppCompatActivity() {
         val fpsGroup = group(FPS_CHOICES.map { "$it fps" }.toTypedArray(), FPS_CHOICES.indexOf(maxFps).coerceAtLeast(1)); box.addView(fpsGroup)
         box.addView(title("结果响应"))
         val smoothGroup = group(SMOOTH_NAMES, smoothIndex); box.addView(smoothGroup)
-        box.addView(title("推理引擎"))
-        val accels = arrayOf("xnnpack", "nnapi", "cpu")
-        val accelGroup = group(arrayOf("XNNPACK", "NNAPI", "CPU"), accels.indexOf(accel).coerceAtLeast(0)); box.addView(accelGroup)
         val multi = android.widget.CheckBox(this).apply { text = "多人识别 · 最多 3 人"; isChecked = multiFace }
         box.addView(title("人脸")); box.addView(multi)
         AlertDialog.Builder(this).setTitle("设置").setView(android.widget.ScrollView(this).apply { addView(box) })
             .setPositiveButton("保存") { _, _ ->
                 maxFps = FPS_CHOICES[(fpsGroup.checkedRadioButtonId - 1000).coerceIn(0, 2)]
                 smoothIndex = (smoothGroup.checkedRadioButtonId - 1000).coerceIn(0, 2)
-                val newAccel = accels[(accelGroup.checkedRadioButtonId - 1000).coerceIn(0, 2)]
+                val newAccel = "cpu"
                 multiFace = multi.isChecked
                 prefs.edit().putInt("fps", maxFps).putInt("smooth", smoothIndex).putBoolean("multi", multiFace).putString("accel", newAccel).apply()
                 val reload = newAccel != accel

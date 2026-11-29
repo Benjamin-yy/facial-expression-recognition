@@ -38,6 +38,7 @@ class ModelConfig(
     val name: String = "",
     val ttaFlip: Boolean = false,
     val sha256: String = "",
+    val androidAccelerators: List<String> = listOf("cpu"),
 ) {
     companion object {
         private val ZH = mapOf(
@@ -82,13 +83,14 @@ class ModelConfig(
                 g.optDouble("min_confidence", 0.45).toFloat(), g.optDouble("weak_neutral", 0.25).toFloat(),
                 g.optDouble("ema_alpha", 0.3).toFloat(), g.optInt("vote_window", 5), g.optInt("hysteresis_frames", 3),
                 o.optString("name", preset), o.optBoolean("tta_flip", false), o.optString("sha256",""),
+                o.optJSONArray("android_accelerators")?.let { values -> List(values.length()) { values.getString(it) } } ?: listOf("cpu"),
             )
         }
     }
 }
 
 /** ONNX Runtime 表情分类器。只在同一个后台线程里使用；不用时 close() 释放内存。 */
-class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String = "xnnpack") : AutoCloseable {
+class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String = "cpu") : AutoCloseable {
     val cfg = ModelConfig.load(ctx, preset)
     private val env = OrtEnvironment.getEnvironment()
     private var session: OrtSession?
@@ -112,7 +114,9 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String
         }
         var created: OrtSession? = null
         var used = "CPU"
-        for (ep in listOf(accel, "cpu").distinct()) {
+        val preferred = if (accel in cfg.androidAccelerators) accel else "cpu"
+        for (ep in listOf(preferred, "cpu").distinct()) {
+            android.util.Log.i("EmoNexusBench", "Creating ${cfg.name} on $ep")
             val opts = try { options(ep) } catch (e: Throwable) { null } ?: continue
             try {
                 created = env.createSession(file.absolutePath, opts)
