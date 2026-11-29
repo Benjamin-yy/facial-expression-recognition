@@ -1,0 +1,27 @@
+name: Inspect Android native test failure evidence
+on:
+  push:
+    branches: [release/v2.1]
+    paths: ['.github/workflows/inspect-native-v31.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46238498397'
+          name: v31-native-android
+          path: native-evidence
+      - run: |
+          python - <<'PY'
+          import pathlib
+          for p in pathlib.Path('native-evidence').rglob('*'):
+              if p.is_file():
+                  print('EVIDENCE_FILE',str(p),p.stat().st_size)
+                  if p.suffix in ['.xml','.txt','.log']:
+                      print(p.read_text(errors='replace')[-30000:])
+          PY
