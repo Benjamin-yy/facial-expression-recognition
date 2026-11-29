@@ -133,7 +133,7 @@ class MainActivity : AppCompatActivity() {
     private val studio by lazy { ReviewStudio(this) { shareReport(it) } }
     private var lastTop = -1
     private var modelInfo = ""
-    @Volatile private var selectedPreset = "fast"
+    @Volatile private var selectedPreset = "balanced"
     @Volatile private var generation = 0
     private var sessionLog: SessionLog? = null
     private var reportFolder: File? = null
@@ -204,7 +204,7 @@ class MainActivity : AppCompatActivity() {
         pickBtn = findViewById(R.id.pickBtn)
 
         findViewById<View>(R.id.previewCard).clipToOutline = true   // 取景画面裁成圆角
-        selectedPreset = prefs.getString("preset", "fast") ?: "fast"
+        selectedPreset = prefs.getString("preset_v30", "balanced") ?: "balanced"
         maxFps = prefs.getInt("fps", 15); smoothIndex = prefs.getInt("smooth", 1).coerceIn(0, 2)
         multiFace = prefs.getBoolean("multi", false); accel = prefs.getString("accel", "xnnpack") ?: "xnnpack"
         cfg = ModelConfig.load(this, selectedPreset)
@@ -242,7 +242,7 @@ class MainActivity : AppCompatActivity() {
         tappable(findViewById(R.id.sessionModeBtn)) { chooseSession() }
         tappable(findViewById(R.id.markBtn)) {
             val log=sessionLog
-            if(log?.mark()==true) { status.text="已标记 · ${log.markers.size}";refreshPortrait() }
+            if(cameraWanted && log?.mark()==true) { status.text="已标记 · ${log.markers.size}";refreshPortrait() }
             else status.text="暂无记录"
         }
         tappable(findViewById(R.id.reviewBtn)) { sessionLog?.let { studio.review(it.snapshot()) } }
@@ -411,7 +411,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         d.findViewById<TextView>(R.id.aboutVersion)?.text = "EmoNexus"
-        d.findViewById<TextView>(R.id.aboutModel)?.text = "SWP-Lite++ · ICCE 2026\n" + cfg.classesZh.joinToString(" · ") +
+        d.findViewById<TextView>(R.id.aboutModel)?.text = "CMNet · TIP 2026 + SWSL\n" + cfg.classesZh.joinToString(" · ") +
             "\n\n模型：v2.0 EfficientNet-B0（HSEmotion 骨干）+ EmotiEffLib MobileFaceNet（Apache-2.0）\n画面只在本机处理，不上传"
         d.findViewById<View>(R.id.aboutDone)?.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -495,7 +495,7 @@ class MainActivity : AppCompatActivity() {
                 val front = facing == CameraSelector.LENS_FACING_FRONT
                 worker.execute { stabilizers.clear(); lastCenters = emptyList() }
                 analysis.setAnalyzer(worker) { proxy -> analyze(proxy, front) }
-                val preview = Preview.Builder().build().also { it.setSurfaceProvider(cameraPreview.surfaceProvider) }
+                val preview = Preview.Builder().setTargetAspectRatio(androidx.camera.core.AspectRatio.RATIO_4_3).build().also { it.setSurfaceProvider(cameraPreview.surfaceProvider) }
                 provider.bindToLifecycle(this, sel(facing), preview, analysis)
                 cameraActive = true
                 placeholder.visibility = View.GONE
@@ -662,15 +662,15 @@ class MainActivity : AppCompatActivity() {
 
 
     // ---------------- Sessions, exports and model selection ----------------
-    private fun presetName() = if (selectedPreset == "fast") "均衡 · SWP-Lite++" else "精细 · SWP-Lite++"
-    private fun updateModelButton() { findViewById<TextView>(R.id.modelBtn).text = if (selectedPreset == "fast") "均衡 ▾" else "精细 ▾" }
+    private fun presetName() = if (selectedPreset == "fast") "省电 · SWSL" else "智能 · CMNet 2026"
+    private fun updateModelButton() { findViewById<TextView>(R.id.modelBtn).text = if (selectedPreset == "fast") "省电 ▾" else "智能 ▾" }
     private fun chooseModel() {
         AlertDialog.Builder(this).setTitle("识别模式")
-            .setSingleChoiceItems(arrayOf("精细 · 双视角", "均衡 · 单视角"), if (selectedPreset == "fast") 1 else 0) { dialog, which ->
+            .setSingleChoiceItems(arrayOf("智能 · CMNet 2026，自适应低清人脸", "省电 · SWSL，112px 轻量推理"), if (selectedPreset == "fast") 1 else 0) { dialog, which ->
                 stopCamera()
                 releaseModels()
                 selectedPreset = if (which == 1) "fast" else "balanced"
-                prefs.edit().putString("preset", selectedPreset).apply()
+                prefs.edit().putString("preset_v30", selectedPreset).apply()
                 cfg = ModelConfig.load(this, selectedPreset)
                 emoColors = IntArray(EmotionArt.N) { EmotionArt.COLORS[it] }
                 modelInfo = presetName() + " · ${EmotionArt.N} 类"

@@ -37,6 +37,7 @@ class ModelConfig(
     val hysteresis: Int = 3,
     val name: String = "",
     val ttaFlip: Boolean = false,
+    val adaptiveMinFace: Int = 0,
 ) {
     companion object {
         private val ZH = mapOf(
@@ -80,7 +81,7 @@ class ModelConfig(
                 align,
                 g.optDouble("min_confidence", 0.45).toFloat(), g.optDouble("weak_neutral", 0.25).toFloat(),
                 g.optDouble("ema_alpha", 0.3).toFloat(), g.optInt("vote_window", 5), g.optInt("hysteresis_frames", 3),
-                o.optString("name", preset), o.optBoolean("tta_flip", false),
+                o.optString("name", preset), o.optBoolean("tta_flip", false), o.optInt("adaptive_min_face",0),
             )
         }
     }
@@ -88,6 +89,9 @@ class ModelConfig(
 
 /** ONNX Runtime 表情分类器。只在同一个后台线程里使用；不用时 close() 释放内存。 */
 class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String = "xnnpack") : AutoCloseable {
+    private val context = ctx
+    private val acceleration = accel
+    private var smallFaceModel: EmotionClassifier? = null
     val cfg = ModelConfig.load(ctx, preset)
     private val env = OrtEnvironment.getEnvironment()
     private var session: OrtSession?
@@ -258,6 +262,10 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String
     }
 
     fun predict(src: Bitmap, box: RectF, landmarks: List<FaceLandmark> = emptyList()): FloatArray {
+        if (cfg.adaptiveMinFace > 0 && max(box.width(),box.height()) < cfg.adaptiveMinFace) {
+            val model = smallFaceModel ?: EmotionClassifier(context,"fast",acceleration).also { smallFaceModel=it }
+            return model.predict(src,box,landmarks)
+        }
         val p = predictOnce(false,src,box,landmarks)
         if (!cfg.ttaFlip) return p
         val q = predictOnce(true,src,box,landmarks)
@@ -265,6 +273,7 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String
     }
 
     override fun close() {
+        smallFaceModel?.close(); smallFaceModel=null
         session?.close()
         session = null
     }

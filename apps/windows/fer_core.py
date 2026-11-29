@@ -29,6 +29,9 @@ class EmotionModel:
         with open(os.path.join(model_dir, "config.json"), encoding="utf-8") as f:
             cfg = json.load(f)
         self.cfg = cfg
+        self.model_dir = model_dir
+        self.prefer_gpu = prefer_gpu
+        self._fallback = None
         self.classes = list(cfg["classes"])
         from emotion_session import CLASSES
         if self.classes != CLASSES: raise ValueError("Seven-class contract required")
@@ -115,6 +118,10 @@ class EmotionModel:
         return cv2.resize(out, (size, size), interpolation=interp)
 
     def predict(self, rgb, box):
+        if self.cfg.get("adaptive_min_face",0) and max(box[2],box[3]) < self.cfg["adaptive_min_face"]:
+            if self._fallback is None:
+                self._fallback = EmotionModel(os.path.join(os.path.dirname(self.model_dir),"fast"),self.prefer_gpu)
+            return self._fallback.predict(rgb,box)
         feeds = {}
         for name, size in self.inputs:
             c = self._crop(rgb, box, size).astype(np.float32).transpose(2, 0, 1) / 255.0
@@ -148,10 +155,12 @@ class EmotionModel:
         return p
 
     def close(self):
+        if self._fallback is not None:
+            self._fallback.close();self._fallback = None
         if getattr(self, "sess", None) is not None:
             del self.sess
             self.sess = None
-        gc.collect()
+
 
 
 class FaceDetector:

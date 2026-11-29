@@ -21,8 +21,8 @@ with sync_playwright() as p:
     page.locator('#settings button.primary').click()
     for w,h in [(390,844),(820,1180),(1440,960)]:
         page.set_viewport_size({'width':w,'height':h});page.wait_for_timeout(150)
-        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
         page.screenshot(path=str(OUT/f'web-{w}x{h}.png'),full_page=True)
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),page.evaluate('[...document.querySelectorAll(\"body *\")].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>e.id||e.className).slice(0,20)')
     page.locator('#historyBtn').click();assert page.locator('#history').is_visible()
     page.locator('#history button.primary').click()
     classes=['anger','disgust','fear','happiness','sadness','surprise','neutral']

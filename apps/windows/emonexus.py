@@ -150,7 +150,7 @@ class PillButton(tk.Canvas):
 class App:
     def __init__(self, root):
         self.root = root
-        self.settings = dict(preset="fast", camera=0, fps=15, smooth="标准", multi=False, theme="system")
+        self.settings = dict(preset="balanced", camera=0, fps=15, smooth="标准", multi=False, theme="system")
         try:
             self.settings.update(json.loads(settings_path().read_text(encoding="utf-8")))
         except Exception:
@@ -246,7 +246,7 @@ class App:
         seg = tk.Frame(header, bg=c["card2"])
         seg.pack(side="right", padx=8)
         self.seg_buttons = {}
-        for key, label in (("balanced", "精细"), ("fast", "均衡")):
+        for key, label in (("balanced", "智能"), ("fast", "省电")):
             b = tk.Label(seg, text=label, font=(FONT, 10), padx=14, pady=5, cursor="hand2")
             b.pack(side="left", padx=2, pady=2)
             b.bind("<Button-1>", lambda e, k=key: self.change_preset(k))
@@ -419,7 +419,7 @@ class App:
     def model_name(self):
         if self.custom_dir:
             return "自定义模型"
-        return "精细 · SWP-Lite++" if self.settings["preset"] == "balanced" else "均衡 · SWP-Lite++"
+        return "智能 · CMNet 2026" if self.settings["preset"] == "balanced" else "省电 · SWSL"
 
     # ------------------------------------------------------------------ camera
     def toggle_camera(self):

@@ -13,7 +13,8 @@ const video = $("video"), still = $("still"), overlay = $("overlay"), octx = ove
 const stage = $("stage"), statusEl = $("status");
 const crop = document.createElement("canvas"), cctx = crop.getContext("2d", { willReadFrequently: true });
 
-let detector, session, cfg, stream, facing = "user", running = false, busy = false, preset = localStorage.getItem("emx-preset") || "fast";
+let alternateSession=null,alternateCfg=null,epoch=0;
+let detector, session, cfg, stream, facing = "user", running = false, busy = false, preset = localStorage.getItem("emx-preset-v30") || "balanced";
 let settings = Object.assign({ fps: 15, smooth: 1, multi: false }, JSON.parse(localStorage.getItem("emx-settings") || "{}"));
 let log = null, stabs = [], lastFaces = [], current = null, lastRun = 0, fps = 0, lastT = 0, lastView = { faces: [] };
 
@@ -116,12 +117,17 @@ async function fetchWithProgress(url, onp) {
 }
 
 async function loadModel(p) {
+  if (alternateSession) { await alternateSession.release(); alternateSession=null;alternateCfg=null; }
   if (session) { try { await session.release(); } catch (e) {} session = null; }
   cfg = await fetch(`model/v30/${p}/config.json?v=${MODEL_V}`).then((r) => r.json());
   if(JSON.stringify(cfg.classes)!==JSON.stringify(CLASSES))throw new Error("Seven-class contract required");
-  const buf = await fetchWithProgress(`model/v30/shared/emotion.onnx?v=${MODEL_V}`, (r, t) =>
+  const buf = await fetchWithProgress(new URL(`model/v30/${p}/${cfg.model_file}?v=${MODEL_V}`,location.href).href, (r, t) =>
     ($("head").textContent = `正在下载模型… ${(r / 1048576).toFixed(1)}${t ? " / " + (t / 1048576).toFixed(1) : ""} MB`));
   session = await ort.InferenceSession.create(buf, { executionProviders: ["wasm"] });
+  const warmFeeds=Object.fromEntries(cfg.inputs.map(i=>[i.name,new ort.Tensor("float32",new Float32Array(3*i.size*i.size),[1,3,i.size,i.size])]));
+  const warm=await session.run(warmFeeds);const scores=Array.from(warm[cfg.output].data);
+  if(scores.length!==7||Math.abs(scores.reduce((a,b)=>a+b,0)-1)>.001)throw new Error("Seven-class output mismatch");
+  Object.values(warmFeeds).forEach(t=>t.dispose?.());Object.values(warm).forEach(t=>t.dispose?.());
   stabs = [newStab(), newStab(), newStab()];
   document.querySelectorAll("#presetSeg button").forEach((b) => b.classList.toggle("on", b.dataset.p === p));
 }
@@ -140,7 +146,8 @@ async function init() {
 }
 
 // ---------------------------------------------------------------- preprocessing (same as apps): eye-level rotation + square crop
-function cropTensor(source, det, size, W, H) {
+function cropTensor(source, det, size, W, H, config=cfg) {
+  const cfg=config;
   const b = det.boundingBox, cx = b.originX + b.width / 2, cy = b.originY + b.height / 2;
   const side = Math.max(b.width, b.height) * (cfg.crop_scale || 1.25);
   let angle = 0;
@@ -159,24 +166,24 @@ function cropTensor(source, det, size, W, H) {
   for (let j = 0; j < n; j++) for (let c = 0; c < 3; c++) data[c * n + j] = (px[j * 4 + c] / 255 - m[c]) / s[c];
   return new ort.Tensor("float32", data, [1, 3, size, size]);
 }
-async function classify(source, det, W, H) {
-  const feeds = {};
-  for (const { name, size } of cfg.inputs) feeds[name] = cropTensor(source, det, size, W, H);
-  const out = await session.run(feeds);
-  let p=Array.from(out[cfg.output || "probs"].data);
-  if(cfg.tta_flip){
-    const flipped={};
-    for(const [name,tensor] of Object.entries(feeds)){
-      const size=tensor.dims[3],area=size*size,data=new Float32Array(tensor.data.length);
-      for(let c=0;c<3;c++)for(let y=0;y<size;y++)for(let x=0;x<size;x++)data[c*area+y*size+x]=tensor.data[c*area+y*size+size-1-x];
-      flipped[name]=new ort.Tensor("float32",data,tensor.dims);
+async function classify(source,det,W,H){
+  let activeSession=session,config=cfg;
+  if(cfg.adaptive_min_face && Math.max(det.boundingBox.width,det.boundingBox.height)<cfg.adaptive_min_face){
+    if(!alternateSession){
+      alternateCfg=await fetch("model/v30/fast/config.json").then(r=>r.json());
+      const bytes=await fetch(new URL("model/v30/fast/"+alternateCfg.model_file,location.href)).then(r=>r.arrayBuffer());
+      alternateSession=await ort.InferenceSession.create(bytes,{executionProviders:["wasm"]});
     }
-    const q=(await session.run(flipped))[cfg.output||"probs"].data;p=p.map((v,i)=>(v+q[i])*.5);
-    Object.values(flipped).forEach(t=>t.dispose?.());
+    config=alternateCfg;activeSession=alternateSession;
   }
-  Object.values(feeds).forEach(t=>t.dispose?.());
-  if(p.length!==N||!p.every(v=>Number.isFinite(v)&&v>=0))throw new Error("Invalid seven-class output");
-  return p;
+  const feeds={};
+  for(const {name,size} of config.inputs)feeds[name]=cropTensor(source,det,size,W,H,config);
+  try{
+    const out=await activeSession.run(feeds),p=Array.from(out[config.output||"probs"].data);
+    Object.values(out).forEach(t=>t.dispose?.());
+    if(p.length!==N||!p.every(v=>Number.isFinite(v)&&v>=0))throw new Error("Invalid seven-class output");
+    return p;
+  }finally{Object.values(feeds).forEach(t=>t.dispose?.())}
 }
 
 // ---------------------------------------------------------------- rendering
@@ -256,9 +263,10 @@ function drawRadar(target, size) {
 
 // ---------------------------------------------------------------- camera loop
 async function startCamera() {
+  epoch++;
   if (stream) stream.getTracks().forEach((t) => t.stop());
   try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); }
-  catch (e) { status("无法打开摄像头：" + e.message + "（需要 HTTPS 并允许摄像头权限）"); return; }
+  catch (e) { status("无法打开摄像头：" + e.message + ""); return; }
   video.srcObject = stream; await video.play(); video.hidden = false; still.hidden = true;
   $("placeholder").style.display = "none"; stage.classList.toggle("mirror", facing === "user");
   $("switchBtn").disabled = false; $("startBtn").textContent = "停止"; $("startBtn").className = "stop";
@@ -266,16 +274,16 @@ async function startCamera() {
   if (!running) { running = true; requestAnimationFrame(loop); }
 }
 function stopCamera() {
-  const was = running; running = false;
+  const was = running; running = false; epoch++;
   if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null;
   $("startBtn").textContent = "开启摄像头"; $("startBtn").className = "primary"; $("switchBtn").disabled = true; $("fps").hidden = true;
-  if (was) { saveHistory(); status("已停止 · 摄像头已释放"); }
+  if (was) { saveHistory(); status("已停止"); }
 }
 async function loop() {
   if (!running) return;
   const now = performance.now();
   if (!busy && video.readyState >= 2 && now - lastRun >= 1000 / settings.fps) {
-    busy = true; lastRun = now;
+    busy = true; lastRun = now; const token=epoch;
     try {
       const W = video.videoWidth, H = video.videoHeight, t0 = performance.now();
       let dets = detector.detect(video).detections.sort((a, b) => b.boundingBox.width * b.boundingBox.height - a.boundingBox.width * a.boundingBox.height).slice(0, settings.multi ? 3 : 1);
@@ -285,6 +293,7 @@ async function loop() {
       }
       const faces = [];
       for (let i = 0; i < dets.length; i++) faces.push({ det: dets[i], r: stabs[i].update(await classify(video, dets[i], W, H)) });
+      if(token!==epoch || !running)return;
       for (let i = dets.length; i < 3; i++) stabs[i].update(null);
       lastFaces = dets.map((d) => [d.boundingBox.originX + d.boundingBox.width / 2, d.boundingBox.originY + d.boundingBox.height / 2]);
       const main = faces[0] ? faces[0].r : null;
@@ -294,12 +303,12 @@ async function loop() {
       $("fps").textContent = `${fps.toFixed(0)} fps · ${(t - t0).toFixed(0)} ms`;
       $("meta").textContent = `${dets.length} 张人脸 · ${ort.env.wasm.numThreads} 线程 · 标签切换 ${stabs[0].switches} 次`;
     } catch (e) { console.error(e); }
-    busy = false;
+    finally { busy=false; }
   }
   requestAnimationFrame(loop);
 }
 async function runOnImage(file) {
-  stopCamera();
+  stopCamera(); const token=epoch;
   still.src = URL.createObjectURL(file); await still.decode(); still.hidden = false; video.hidden = true;
   stage.classList.remove("mirror"); $("placeholder").style.display = "none";
   const W = still.naturalWidth, H = still.naturalHeight;
@@ -308,6 +317,7 @@ async function runOnImage(file) {
   if (!dets.length) { drawOverlay([], W, H, "contain"); renderResult(null); $("head").textContent = "未检测到人脸"; status("这张图片里没有检测到人脸"); return; }
   const faces = [];
   for (const d of dets) faces.push({ det: d, r: newStab().single(await classify(still, d, W, H)) });
+  if(token!==epoch)return;
   drawOverlay(faces, W, H, "contain"); renderResult(faces[0].r); log.add(faces[0].r.p, faces[0].r.k, true);
   drawTimeline(); drawRadar(); saveHistory(); status(`识别完成 · ${dets.length} 张人脸`);
 }
@@ -371,7 +381,7 @@ $("settings").addEventListener("close", () => {
 });
 document.querySelectorAll("#presetSeg button").forEach((b) => (b.onclick = async () => {
   if (b.dataset.p === preset || !detector) return; const was = running; stopCamera();
-  preset = b.dataset.p; localStorage.setItem("emx-preset", preset); await loadModel(preset);
+  preset = b.dataset.p; localStorage.setItem("emx-preset-v30", preset); await loadModel(preset);
   $("head").textContent = "准备就绪"; status("已切换：" + cfg.name); if (was) startCamera();
 }));
 $("startBtn").onclick = () => (running ? stopCamera() : startCamera());

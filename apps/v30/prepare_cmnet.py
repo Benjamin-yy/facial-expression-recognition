@@ -27,6 +27,8 @@ def main():
           np.dtypes.Float32DType,np.dtypes.Float64DType,np.dtypes.Int32DType,np.dtypes.Int64DType]
     report={}
     for key,(file_id,sha) in CHECKPOINTS.items():
+        import os
+        if os.environ.get("CMNET_RELEASE")=="1" and key!="affectnet7":continue
         path=cache/(key+".pth");gdown.download(id=file_id,output=str(path),quiet=False)
         assert hashlib.sha256(path.read_bytes()).hexdigest()==sha
         with torch.serialization.safe_globals(safe):
