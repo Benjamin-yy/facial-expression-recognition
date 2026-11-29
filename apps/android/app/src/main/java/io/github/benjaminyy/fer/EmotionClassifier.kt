@@ -37,12 +37,12 @@ class ModelConfig(
     val hysteresis: Int = 3,
     val name: String = "",
     val ttaFlip: Boolean = false,
-    val adaptiveMinFace: Int = 0,
+    val sha256: String = "",
 ) {
     companion object {
         private val ZH = mapOf(
             "happiness" to "开心", "sadness" to "悲伤", "happy" to "开心", "sad" to "悲伤", "anger" to "生气", "angry" to "生气", "fear" to "恐惧",
-            "surprise" to "惊讶", "disgust" to "厌恶", "contempt" to "轻蔑", "neutral" to "平静",
+            "surprise" to "惊讶", "disgust" to "厌恶", "neutral" to "平静",
         )
 
         private fun floats(o: JSONObject, key: String, def: FloatArray): FloatArray {
@@ -81,7 +81,7 @@ class ModelConfig(
                 align,
                 g.optDouble("min_confidence", 0.45).toFloat(), g.optDouble("weak_neutral", 0.25).toFloat(),
                 g.optDouble("ema_alpha", 0.3).toFloat(), g.optInt("vote_window", 5), g.optInt("hysteresis_frames", 3),
-                o.optString("name", preset), o.optBoolean("tta_flip", false), o.optInt("adaptive_min_face",0),
+                o.optString("name", preset), o.optBoolean("tta_flip", false), o.optString("sha256",""),
             )
         }
     }
@@ -89,14 +89,13 @@ class ModelConfig(
 
 /** ONNX Runtime 表情分类器。只在同一个后台线程里使用；不用时 close() 释放内存。 */
 class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String = "xnnpack") : AutoCloseable {
-    private val context = ctx
-    private val acceleration = accel
-    private var smallFaceModel: EmotionClassifier? = null
     val cfg = ModelConfig.load(ctx, preset)
     private val env = OrtEnvironment.getEnvironment()
     private var session: OrtSession?
     private val inputs: List<Pair<String, Int>>
     private val output: String
+    private val pixelBuffers = mutableMapOf<Int,IntArray>()
+    private val floatBuffers = mutableMapOf<Int,FloatArray>()
     val provider: String
 
     init {
@@ -139,12 +138,24 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String
         val dst = File(ctx.filesDir, "$tag")
         val stamp = File(ctx.filesDir, "$tag.stamp")
         val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
-        val want = "${pi.lastUpdateTime}:$asset"
+        val want = "${pi.lastUpdateTime}:$resolved:${cfg.sha256}"
         if (!dst.exists() || !stamp.exists() || stamp.readText() != want) {
             val tmp = File(ctx.filesDir, "$tag.tmp")
             ctx.assets.open(resolved).use { inp -> tmp.outputStream().use { inp.copyTo(it, 1 shl 16) } }
+            if (cfg.sha256.isNotEmpty()) {
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                tmp.inputStream().use { stream ->
+                    val buffer = ByteArray(1 shl 16)
+                    while (true) { val n=stream.read(buffer); if(n<0) break; digest.update(buffer,0,n) }
+                }
+                require(digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == cfg.sha256) { "Model checksum mismatch" }
+            }
             check(tmp.renameTo(dst)) { "Cannot install model asset" }
             stamp.writeText(want)
+        }
+        // Remove only obsolete bundled-model copies; user reports and custom files are untouched.
+        for (old in listOf("model_cmnet-affectnet7_emotion.onnx", "model_lowres_emotion.onnx")) {
+            File(ctx.filesDir,old).delete(); File(ctx.filesDir,old+".stamp").delete()
         }
         return dst
     }
@@ -228,10 +239,10 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String
             for ((name, size) in inputs) {
                 val bmp = crop(src, box, size, landmarks)
                 val n = size * size
-                val px = IntArray(n)
+                val px = pixelBuffers.getOrPut(size) { IntArray(n) }
                 bmp.getPixels(px, 0, size, 0, 0, size, size)
                 bmp.recycle()
-                val data = FloatArray(3 * n)
+                val data = floatBuffers.getOrPut(size) { FloatArray(3 * n) }
                 for (j in 0 until n) {
                     val p = px[if(flip) (j / size) * size + (size - 1 - j % size) else j]
                     data[j] = (((p shr 16) and 0xFF) / 255f - cfg.mean[0]) / cfg.std[0]
@@ -262,22 +273,6 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String
     }
 
     fun predict(src: Bitmap, box: RectF, landmarks: List<FaceLandmark> = emptyList()): FloatArray {
-        var lowDetail = max(box.width(),box.height()) < cfg.adaptiveMinFace
-        if (cfg.adaptiveMinFace > 0 && !lowDetail) {
-            var chroma=0
-            for (ix in 1..3) for (iy in 1..3) {
-                val x=(box.left+box.width()*ix/4).toInt().coerceIn(0,src.width-1)
-                val y=(box.top+box.height()*iy/4).toInt().coerceIn(0,src.height-1)
-                val pixel=src.getPixel(x,y)
-                val rgb=listOf(Color.red(pixel),Color.green(pixel),Color.blue(pixel))
-                chroma+=rgb.max()-rgb.min()
-            }
-            lowDetail=chroma/9f < 8f
-        }
-        if (cfg.adaptiveMinFace > 0 && lowDetail) {
-            val model = smallFaceModel ?: EmotionClassifier(context,"fast",acceleration).also { smallFaceModel=it }
-            return model.predict(src,box,landmarks)
-        }
         val p = predictOnce(false,src,box,landmarks)
         if (!cfg.ttaFlip) return p
         val q = predictOnce(true,src,box,landmarks)
@@ -285,8 +280,8 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String
     }
 
     override fun close() {
-        smallFaceModel?.close(); smallFaceModel=null
         session?.close()
         session = null
+        pixelBuffers.clear(); floatBuffers.clear()
     }
 }

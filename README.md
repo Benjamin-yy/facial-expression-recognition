@@ -1,37 +1,28 @@
-# 灵犀EmoNexus 3.0
+# 灵犀EmoNexus 3.1
 
 端侧七类表情识别与观察手记，支持 Android、Windows 和网页。
 
-[下载 3.0](https://github.com/Benjamin-yy/facial-expression-recognition/releases/tag/v3.0) · [历史版本](https://github.com/Benjamin-yy/facial-expression-recognition/releases) · [使用说明](apps/v30/USAGE.md)
+[下载 3.1](https://github.com/Benjamin-yy/facial-expression-recognition/releases/tag/v3.1) · [历史版本](https://github.com/Benjamin-yy/facial-expression-recognition/releases) · [使用说明](apps/v31/USAGE.md)
 
-## 识别、洞察与回顾
+## 3.1 修订
 
-- 智能模式：2026 年 CMNet 官方权重与低清人脸自适应路由；省电模式：独立发布的 SWSL ResNet-18 权重。没有使用旧版自训练 B0/B2，也没有训练新模型。
-- 类别固定为 anger / disgust / fear / happiness / sadness / surprise / neutral。无轻蔑或程度标签。
-- 定时观察、关键时刻标记、七维画像、可拖动时间轴、表情变化路径。
-- 近七天概览、两次观察对比，支持 HTML、PNG、JSON、CSV 导出。
-- 响应式布局、深色外观、原生相机预览与后台推理。
+- 使用 EmotiEffLib 官方仓库发布、Apache-2.0 许可覆盖的外部预训练 ONNX 模型；未训练或拟合新模型。保留上游许可、固定提交、原权重摘要和转换说明。
+- 智能模式依据选型演员上的宏 F1 优先选择模型，省电模式使用轻量模型并限制到每秒最多五次。相同权重只存储一份；模式由用户明确选择。
+- 移除 3.0 的 CMNet、FER2013 SWSL 随包权重与灰度／尺寸路由；七类结果、报告和历史记录的契约不变。
+- 模型转换等价性、完整性摘要、Windows 打包后运行、浏览器 WASM、安卓原生 ONNX 推理分别验证。
+- 安卓重用像素与输入缓冲，减少每帧分配；保留原生相机预览与只处理最新帧的方式。
+- 保留定时观察、关键时刻标记、可拖动时间轴、七维画像、变化路径、历史对比和 HTML／PNG／JSON／CSV 导出。
 
-## 模型与验证
+## 彩色验证范围
 
-CMNet 出自 IEEE Transactions on Image Processing 2026，代码及权重来自 [作者仓库](https://github.com/hellloxiaotian/CMNet)。低清配置采用 [外部 SWSL ResNet-18 检查点](https://github.com/TyomPapiyan/fer2013-emotion-scanner)，架构不是 2026 年的新发明。两者均从发布者直接下载并固定摘要，转换为七类 ONNX，不做拟合训练。
+使用 RAVDESS 官方 Zenodo 发布的彩色语音视频，许可为 CC BY-NC-SA 4.0。固定协议覆盖 24 位演员、312 段视频；演员 01–08 用于选型，09–24 的 208 段视频用于最终测试。只使用七种目标类别，排除 calm；每段取固定的三个时间位置，平均得分后按视频计分。未用测试演员选择模型，未训练模型，未调整测试标签。
 
-完整原始 FER2013 PrivateTest 的 3,589 张图片用于重新评测；报告列出准确率、宏 F1、逐类召回率、混淆矩阵、95% 区间和运行环境。旧 B0/B2 的“80% 多”不作为可靠基准，也不用于本版提升声明。手机实时准确率与帧率不以桌面或云端数字代替。
+[测试协议与样本摘要](docs/model/v31/color-manifest.json) · [逐类结果与混淆矩阵](docs/model/v31/color-audit.json) · [原始预测与标签](docs/model/v31/color-predictions.json) · [模型与授权核验](docs/model/v31/verification.json)
 
-[可复现模型流程](apps/v30/) · [验证工作流](.github/workflows/build-v30.yml)
+这是受控拍摄、演员表演的彩色跨数据集测试。AffectNet／RAF-DB 官方数据未获授权，因此未进行这些数据集的复测。上游全部预训练数据的重叠不能穷尽核验。安卓原生测试运行于 x86 模拟器，未取得实体手机帧率、功耗或实际摄像头准确率。历史 B0/B2 的“80% 多”未作为参考。
+
+数据来源：Livingstone & Russo (2018), [RAVDESS](https://zenodo.org/records/1188976), DOI 10.5281/zenodo.1188976。测试视频和帧不随软件分发，安装包中的模型没有使用它们训练。
 
 ## 历史版本
 
-v1.0、v2.0、v2.1、v2.2 的 Release、标签和安装包保留原样。3.0 使用独立标签，不改写旧模型。发布流程会实际下载全部旧安装包并校验 SHA-256。
-
-
-### 本次独立评测
-
-原始 FER2013 PrivateTest：3,589 张；只评估裁剪人脸，不等同于手机摄像头准确率。
-
-| 配置 | 准确率 | 宏 F1 |
-|---|---|---|
-| CMNet-AffectNet7 | 55.28% | 0.5058 |
-| SWSL-LowResolution | 72.56% | 0.7146 |
-
-智能配置对灰度/低清图片路由到 SWSL；CMNet 作为 2026 研究模型用于细节较好的彩色人脸。此表明确展示各模型结果，不宣称新论文模型在所有数据上更准确。
+v1.0、v2.0、v2.1、v2.2、v3.0 的标签和原安装包均保留。3.1 的发布前后会实际下载全部历史安装包并校验摘要。3.0 中 CMNet 权重的再分发许可未确认；3.1 已替换该组件，历史版本不构成对其授权状态的确认。

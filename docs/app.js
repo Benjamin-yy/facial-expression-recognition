@@ -1,4 +1,4 @@
-// 灵犀 EmoNexus 3.0 · web. Same model files, preprocessing and label rules as the Windows / Android apps.
+// 灵犀 EmoNexus 3.1 · web. Same model files, preprocessing and label rules as the Windows / Android apps.
 import { FaceDetector, FilesetResolver } from "./vendor/mediapipe/vision_bundle.mjs";
 
 const CLASSES = ["anger", "disgust", "fear", "happiness", "sadness", "surprise", "neutral"];
@@ -6,14 +6,14 @@ const ZH = ["生气", "厌恶", "恐惧", "开心", "悲伤", "惊讶", "平静"
 const EMOJI = ["😠", "🤢", "😨", "😊", "😢", "😮", "😐"];
 const COLORS = ["#e5737a", "#72ad86", "#9d86c6", "#eeb44f", "#6f97cc", "#ef9a6b", "#9aa3b5"];
 const N = CLASSES.length, NEUTRAL = 6;
-const MODEL_V = "30";
+const MODEL_V = "31";
 
 const $ = (id) => document.getElementById(id);
 const video = $("video"), still = $("still"), overlay = $("overlay"), octx = overlay.getContext("2d");
 const stage = $("stage"), statusEl = $("status");
 const crop = document.createElement("canvas"), cctx = crop.getContext("2d", { willReadFrequently: true });
 
-let alternateSession=null,alternateCfg=null,epoch=0;
+let epoch=0;
 let detector, session, cfg, stream, facing = "user", running = false, busy = false, preset = localStorage.getItem("emx-preset-v30") || "balanced";
 let settings = Object.assign({ fps: 15, smooth: 1, multi: false }, JSON.parse(localStorage.getItem("emx-settings") || "{}"));
 let log = null, stabs = [], lastFaces = [], current = null, lastRun = 0, fps = 0, lastT = 0, lastView = { faces: [] };
@@ -117,12 +117,15 @@ async function fetchWithProgress(url, onp) {
 }
 
 async function loadModel(p) {
-  if (alternateSession) { await alternateSession.release(); alternateSession=null;alternateCfg=null; }
   if (session) { try { await session.release(); } catch (e) {} session = null; }
-  cfg = await fetch(`model/v30/${p}/config.json?v=${MODEL_V}`).then((r) => r.json());
+  cfg = await fetch(`model/v31/${p}/config.json?v=${MODEL_V}`).then((r) => r.json());
   if(JSON.stringify(cfg.classes)!==JSON.stringify(CLASSES))throw new Error("Seven-class contract required");
-  const buf = await fetchWithProgress(new URL(`model/v30/${p}/${cfg.model_file}?v=${MODEL_V}`,location.href).href, (r, t) =>
+  const buf = await fetchWithProgress(new URL(`model/v31/${p}/${cfg.model_file}?v=${MODEL_V}`,location.href).href, (r, t) =>
     ($("head").textContent = `正在下载模型… ${(r / 1048576).toFixed(1)}${t ? " / " + (t / 1048576).toFixed(1) : ""} MB`));
+  if(cfg.sha256){
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",buf)),v=>v.toString(16).padStart(2,"0")).join("");
+    if(hash!==cfg.sha256)throw new Error("Model checksum mismatch");
+  }
   session = await ort.InferenceSession.create(buf, { executionProviders: ["wasm"] });
   const warmFeeds=Object.fromEntries(cfg.inputs.map(i=>[i.name,new ort.Tensor("float32",new Float32Array(3*i.size*i.size),[1,3,i.size,i.size])]));
   const warm=await session.run(warmFeeds);const scores=Array.from(warm[cfg.output].data);
@@ -167,23 +170,7 @@ function cropTensor(source, det, size, W, H, config=cfg) {
   return new ort.Tensor("float32", data, [1, 3, size, size]);
 }
 async function classify(source,det,W,H){
-  let activeSession=session,config=cfg;
-  let lowDetail=cfg.adaptive_min_face && Math.max(det.boundingBox.width,det.boundingBox.height)<cfg.adaptive_min_face;
-  if(cfg.adaptive_min_face && !lowDetail){
-    const b=det.boundingBox;crop.width=crop.height=3;cctx.setTransform(1,0,0,1,0,0);
-    cctx.drawImage(source,b.originX+b.width*.25,b.originY+b.height*.25,b.width*.5,b.height*.5,0,0,3,3);
-    const px=cctx.getImageData(0,0,3,3).data;let chroma=0;
-    for(let i=0;i<px.length;i+=4)chroma+=Math.max(px[i],px[i+1],px[i+2])-Math.min(px[i],px[i+1],px[i+2]);
-    lowDetail=chroma/9<8;
-  }
-  if(cfg.adaptive_min_face && lowDetail){
-    if(!alternateSession){
-      alternateCfg=await fetch("model/v30/fast/config.json").then(r=>r.json());
-      const bytes=await fetch(new URL("model/v30/fast/"+alternateCfg.model_file,location.href)).then(r=>r.arrayBuffer());
-      alternateSession=await ort.InferenceSession.create(bytes,{executionProviders:["wasm"]});
-    }
-    config=alternateCfg;activeSession=alternateSession;
-  }
+  const activeSession=session,config=cfg;
   const feeds={};
   for(const {name,size} of config.inputs)feeds[name]=cropTensor(source,det,size,W,H,config);
   try{
@@ -290,7 +277,7 @@ function stopCamera() {
 async function loop() {
   if (!running) return;
   const now = performance.now();
-  if (!busy && video.readyState >= 2 && now - lastRun >= 1000 / settings.fps) {
+  if (!busy && video.readyState >= 2 && now - lastRun >= 1000 / Math.min(settings.fps,preset==="fast"?5:settings.fps)) {
     busy = true; lastRun = now; const token=epoch;
     try {
       const W = video.videoWidth, H = video.videoHeight, t0 = performance.now();
@@ -356,7 +343,7 @@ function snapshot() {
   status("截图已下载（带水印）");
 }
 let templatePromise=fetch("report.html").then(r=>{if(!r.ok)throw new Error("报告模板未就绪");return r.text()});
-function payload(){return {version:"3.0",classes:CLASSES,started:log.started.toISOString(),mode:log.mode,model:cfg.name,title:log.title,markers:log.markers,timeline:log.samples,summary:log.summary()}}
+function payload(){return {version:"3.1",classes:CLASSES,started:log.started.toISOString(),mode:log.mode,model:cfg.name,title:log.title,markers:log.markers,timeline:log.samples,summary:log.summary()}}
 async function reportHtml(data=payload()){return (await templatePromise).replace("__PAYLOAD__",JSON.stringify(data).replace(/<\//g,"<\\/"))}
 async function openReport(){
   if(running)stopCamera();if(!log?.summary().n){status("暂无记录");return}

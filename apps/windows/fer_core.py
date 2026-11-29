@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 
 ZH = {"happy": "开心", "happiness": "开心", "sad": "悲伤", "sadness": "悲伤", "anger": "生气", "angry": "生气", "fear": "恐惧",
-      "surprise": "惊讶", "disgust": "厌恶", "contempt": "轻蔑", "neutral": "平静"}
+      "surprise": "惊讶", "disgust": "厌恶", "neutral": "平静"}
 DEF_MEAN = [0.485, 0.456, 0.406]
 DEF_STD = [0.229, 0.224, 0.225]
 
@@ -31,7 +31,6 @@ class EmotionModel:
         self.cfg = cfg
         self.model_dir = model_dir
         self.prefer_gpu = prefer_gpu
-        self._fallback = None
         self.classes = list(cfg["classes"])
         from emotion_session import CLASSES
         if self.classes != CLASSES: raise ValueError("Seven-class contract required")
@@ -45,6 +44,11 @@ class EmotionModel:
         inputs = cfg.get("inputs") or [{"name": cfg.get("input", "input_224"), "size": cfg.get("size", 224)}]
 
         path = self.path = os.path.join(model_dir, cfg.get("model_file", "emotion.onnx"))
+        if cfg.get("sha256"):
+            import hashlib
+            with open(path,"rb") as stream:
+                if hashlib.sha256(stream.read()).hexdigest()!=cfg["sha256"]:
+                    raise ValueError("Model checksum mismatch")
         avail = ort.get_available_providers()
         tried = []
         if prefer_gpu and "DmlExecutionProvider" in avail:
@@ -118,18 +122,6 @@ class EmotionModel:
         return cv2.resize(out, (size, size), interpolation=interp)
 
     def predict(self, rgb, box):
-        adaptive=self.cfg.get("adaptive_min_face",0)
-        low_detail=adaptive and max(box[2],box[3])<adaptive
-        if adaptive and not low_detail:
-            x,y,w,h=box[:4];height,width=rgb.shape[:2]
-            xs=np.clip(np.linspace(x+w*.25,x+w*.75,3).astype(int),0,width-1)
-            ys=np.clip(np.linspace(y+h*.25,y+h*.75,3).astype(int),0,height-1)
-            colors=rgb[np.ix_(ys,xs)]
-            low_detail=float((colors.max(2)-colors.min(2)).mean())<8
-        if adaptive and low_detail:
-            if self._fallback is None:
-                self._fallback = EmotionModel(os.path.join(os.path.dirname(self.model_dir),"fast"),self.prefer_gpu)
-            return self._fallback.predict(rgb,box)
         feeds = {}
         for name, size in self.inputs:
             c = self._crop(rgb, box, size).astype(np.float32).transpose(2, 0, 1) / 255.0
@@ -163,8 +155,6 @@ class EmotionModel:
         return p
 
     def close(self):
-        if self._fallback is not None:
-            self._fallback.close();self._fallback = None
         if getattr(self, "sess", None) is not None:
             del self.sess
             self.sess = None

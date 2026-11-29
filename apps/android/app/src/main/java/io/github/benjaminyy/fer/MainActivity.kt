@@ -204,7 +204,7 @@ class MainActivity : AppCompatActivity() {
         pickBtn = findViewById(R.id.pickBtn)
 
         findViewById<View>(R.id.previewCard).clipToOutline = true   // 取景画面裁成圆角
-        selectedPreset = prefs.getString("preset_v30", "balanced") ?: "balanced"
+        selectedPreset = prefs.getString("preset_v31", "balanced") ?: "balanced"
         maxFps = prefs.getInt("fps", 15); smoothIndex = prefs.getInt("smooth", 1).coerceIn(0, 2)
         multiFace = prefs.getBoolean("multi", false); accel = prefs.getString("accel", "xnnpack") ?: "xnnpack"
         cfg = ModelConfig.load(this, selectedPreset)
@@ -411,7 +411,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         d.findViewById<TextView>(R.id.aboutVersion)?.text = "EmoNexus"
-        d.findViewById<TextView>(R.id.aboutModel)?.text = "CMNet · TIP 2026 + SWSL\n" + cfg.classesZh.joinToString(" · ")
+        d.findViewById<TextView>(R.id.aboutModel)?.text = cfg.name + "\n" + cfg.classesZh.joinToString(" · ")
         d.findViewById<View>(R.id.aboutDone)?.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             d.dismiss()
@@ -545,7 +545,7 @@ class MainActivity : AppCompatActivity() {
             if (!cameraActive) return
             val token = generation
             val now = SystemClock.elapsedRealtime()
-            val minInterval = maxOf(analysisIntervalMs, 1000L / maxFps)
+            val minInterval = maxOf(analysisIntervalMs, 1000L / (if (selectedPreset == "fast") minOf(maxFps,5) else maxFps))
             if (now - lastFrame < minInterval || uiPending) return
             val workStarted = SystemClock.elapsedRealtime()
             val dt = (now - lastFrame).coerceAtLeast(1)
@@ -554,7 +554,7 @@ class MainActivity : AppCompatActivity() {
             val raw = proxy.toBitmap()
             val m = Matrix()
             m.postRotate(proxy.imageInfo.rotationDegrees.toFloat())
-            if (front) m.postScale(-1f, 1f)      // 前置镜像显示（精度模型内部已做翻转 TTA）
+            if (front) m.postScale(-1f, 1f)      // 前置镜像显示
             val bmp = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
             if (bmp !== raw) raw.recycle()
             val detected = detect(bmp).sortedByDescending { it.boundingBox.width() * it.boundingBox.height() }
@@ -661,15 +661,15 @@ class MainActivity : AppCompatActivity() {
 
 
     // ---------------- Sessions, exports and model selection ----------------
-    private fun presetName() = if (selectedPreset == "fast") "省电 · SWSL" else "智能 · CMNet 2026"
+    private fun presetName() = if (selectedPreset == "fast") "省电 · 低频观察" else "智能 · 彩色识别"
     private fun updateModelButton() { findViewById<TextView>(R.id.modelBtn).text = if (selectedPreset == "fast") "省电 ▾" else "智能 ▾" }
     private fun chooseModel() {
         AlertDialog.Builder(this).setTitle("识别模式")
-            .setSingleChoiceItems(arrayOf("智能 · CMNet 2026，自适应低清人脸", "省电 · SWSL，112px 轻量推理"), if (selectedPreset == "fast") 1 else 0) { dialog, which ->
+            .setSingleChoiceItems(arrayOf("智能 · 优先识别效果", "省电 · 轻量模型，每秒最多 5 次"), if (selectedPreset == "fast") 1 else 0) { dialog, which ->
                 stopCamera()
                 releaseModels()
                 selectedPreset = if (which == 1) "fast" else "balanced"
-                prefs.edit().putString("preset_v30", selectedPreset).apply()
+                prefs.edit().putString("preset_v31", selectedPreset).apply()
                 cfg = ModelConfig.load(this, selectedPreset)
                 emoColors = IntArray(EmotionArt.N) { EmotionArt.COLORS[it] }
                 modelInfo = presetName() + " · ${EmotionArt.N} 类"

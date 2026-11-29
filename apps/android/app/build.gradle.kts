@@ -11,9 +11,10 @@ android {
         applicationId = "io.github.benjaminyy.fer.v21"
         minSdk = 24
         targetSdk = 34
-        versionCode = 30000 + (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "3.0"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        versionCode = 31000 + (System.getenv("VERSION_CODE") ?: "1").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "3.1"
+        ndk { abiFilters += (System.getenv("CI_ANDROID_ABI")?.let { listOf(it) } ?: listOf("arm64-v8a", "armeabi-v7a")) }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -38,6 +39,8 @@ android {
 }
 
 dependencies {
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.13")
     implementation("androidx.core:core-ktx:1.13.1")

@@ -24,7 +24,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageTk
 import fer_core
 from emotion_session import (CLASSES, COLORS, EMOJI, N, NEUTRAL, ZH, EmotionSession, Stabilizer, friendly, headline)
 
-VERSION = "3.0"
+VERSION = "3.1"
 FONT = "Microsoft YaHei UI"
 THEMES = {
     "light": dict(bg="#f5f5f7", card="#ffffff", card2="#eceefa", ink="#262b45", muted="#7f86a0", line="#e3e5f0",
@@ -47,7 +47,7 @@ def res_path(*p):
 
 def model_root():
     here = app_dir()
-    for folder in [here / "model", here.parent / "v30" / "model"]:
+    for folder in [here / "model", here.parent / "v31" / "model"]:
         if (folder / "balanced" / "config.json").is_file():
             return folder
     raise FileNotFoundError("缺少 model 文件夹，请完整解压安装包")
@@ -419,7 +419,7 @@ class App:
     def model_name(self):
         if self.custom_dir:
             return "自定义模型"
-        return "智能 · CMNet 2026" if self.settings["preset"] == "balanced" else "省电 · SWSL"
+        return "智能 · 彩色识别" if self.settings["preset"] == "balanced" else "省电 · 低频观察"
 
     # ------------------------------------------------------------------ camera
     def toggle_camera(self):
@@ -488,7 +488,7 @@ class App:
         fps, last = 0.0, time.perf_counter()
         try:
             while self.running:
-                period = 1.0 / max(5, int(self.settings.get("fps", 15)))
+                period = 1.0 / (5 if self.settings["preset"] == "fast" else max(5, int(self.settings.get("fps", 15))))
                 t0 = time.perf_counter()
                 ok, frame = cap.read()
                 if not ok:
