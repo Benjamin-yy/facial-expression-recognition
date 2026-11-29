@@ -1,0 +1,142 @@
+name: Publish verified EmoNexus 3.1
+on:
+  push:
+    branches: [release/v2.1]
+    paths: ['.github/workflows/publish-v31.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERIFIED_RUN: '46241416619'
+      VERIFIED_SHA: '491e8f7001902b9b824d08c5435a45719e35428a'
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '491e8f7001902b9b824d08c5435a45719e35428a', fetch-depth: 0}
+      - name: Require all release checks
+        run: |
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN --jq .head_sha)" = "$VERIFIED_SHA"
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN/jobs > verified-jobs.json
+          python -c "import json; jobs=json.load(open('verified-jobs.json'))['jobs']; need=['models','windows','android','web','legacy','android-runtime','review']; assert all(any(j['name']==n and j['conclusion']=='success' for j in jobs) for n in need)"
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/main --jq .object.sha)" = "$VERIFIED_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46241416619'
+          name: v31-models
+          path: release-models
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46241416619'
+          name: v31-windows
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46241416619'
+          name: v31-android
+          path: out
+      - name: Inspect actual packaged model hashes and licenses
+        run: |
+          python - <<'PY'
+          """Inspect the actual APK and ZIP: model hashes, seven classes, notices and package sizes."""
+          import hashlib,json,zipfile
+          from pathlib import Path
+          MODEL=Path("release-models")
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def inspect(path,prefix,android=False):
+              with zipfile.ZipFile(path) as z:
+                  names=z.namelist();wanted=[]
+                  for preset in ["balanced","fast"]:
+                      c=json.loads(z.read(prefix+preset+"/config.json"))
+                      expected=json.loads((MODEL/preset/"config.json").read_text(encoding="utf-8"))
+                      assert c==expected,(path,preset)
+                      p=str((Path(prefix+preset)/c["model_file"]).as_posix())
+                      # Zip entries use canonical paths; normalize '..' without touching the filesystem.
+                      parts=[]
+                      for part in p.split("/"):
+                          if part=="..":parts.pop()
+                          elif part not in ["","."]:parts.append(part)
+                      p="/".join(parts)
+                      assert sha(z.read(p))==c["sha256"],(path,p)
+                      wanted.append(p)
+                  actual=[n for n in names if n.startswith(prefix) and n.endswith(".onnx")]
+                  assert set(actual)==set(wanted),(path,actual,wanted)
+                  for name in ["NOTICE.txt","EmotiEffLib-LICENSE.txt","color-audit.json","verification.json"]:
+                      assert z.read(prefix+name)==(MODEL/name).read_bytes(),(path,name)
+                  if android:
+                      assert not any(n.startswith("lib/x86") for n in names),"Unexpected test ABI in release APK"
+                  print("PACKAGE_MODEL_HASHES_SEVEN_CLASSES_AND_LICENSES_VERIFIED",str(path),wanted,flush=True)
+          def main():
+              inspect(Path("out/EmoNexus-Android.apk"),"assets/model/",True)
+              inspect(Path("out/EmoNexus-Windows-x64.zip"),"EmoNexus/model/")
+              audit=json.loads((MODEL/"color-audit.json").read_text())
+              verified=json.loads((MODEL/"verification.json").read_text())
+              for preset,name in verified["profiles"].items():
+                  baseline="v3.0-CMNet" if preset=="balanced" else "v3.0-SWSL"
+                  newer=audit["results"][name]["test"];older=audit["results"][baseline]["test"]
+                  assert newer["accuracy"]>=older["accuracy"] and newer["macro_f1"]>=older["macro_f1"],(preset,"Color-test regression")
+                  print("MATCHED_V30_PROFILE_COLOR_METRICS_IMPROVED",preset,older["accuracy"],newer["accuracy"],flush=True)
+              old={"EmoNexus-Android.apk":71737038,"EmoNexus-Windows-x64.zip":133924352}
+              for name,size in old.items():
+                  actual=Path("out",name).stat().st_size
+                  assert actual<size*.95,(name,"Package has not become meaningfully smaller",actual,size)
+                  print("PACKAGE_SIZE_REDUCTION_VERIFIED",name,size,actual,round((1-actual/size)*100,2),flush=True)
+          if __name__=="__main__":main()
+          
+          PY
+      - name: Verify historical downloads before publishing
+        run: python apps/v31/verify_legacy.py
+      - name: Publish matching web models and benchmark data
+        run: |
+          mkdir -p docs/model/v31
+          cp -r release-models/. docs/model/v31/
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f docs/model/v31
+          git commit -m 'Publish verified EmoNexus 3.1 inference models and independent benchmark'
+          git push origin HEAD:main
+          echo "RELEASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Create a separate v3.1 release with exactly two packages
+        run: |
+          test -s out/EmoNexus-Android.apk
+          test -s out/EmoNexus-Windows-x64.zip
+          python - <<'PY'
+          import json
+          d=json.load(open('release-models/color-audit.json'))
+          v=json.load(open('release-models/verification.json'))
+          with open('apps/v31/RELEASE_NOTES.md','a') as f:
+              f.write('\n\n## 彩色独立演员测试\n\nRAVDESS 固定协议：312 段视频；演员 01–08 用于选型，09–24 的 208 段用于最终测试。每段取三个固定时间位置，按视频计分。\n\n| 配置 | 测试准确率 | 宏 F1 |\n|---|---|---|\n')
+              for preset,name in v['profiles'].items():
+                  m=d['results'][name]['test']
+                  f.write(f"| {preset} / {name} | {m['accuracy']*100:.2f}% | {m['macro_f1']:.4f} |\n")
+              for name in ['v3.0-CMNet','v3.0-SWSL']:
+                  m=d['results'][name]['test']
+                  f.write(f"| 对照 {name} | {m['accuracy']*100:.2f}% | {m['macro_f1']:.4f} |\n")
+              f.write('\n本次演员聚类配对比较的 95% 区间包含零，未证明准确率显著提升。此版本修订授权、包体、原生运行兼容性和验证流程。\n')
+              f.write('\n[完整结果与混淆矩阵](https://github.com/Benjamin-yy/facial-expression-recognition/blob/main/docs/model/v31/color-audit.json) · [模型、许可与配对比较](https://github.com/Benjamin-yy/facial-expression-recognition/blob/main/docs/model/v31/verification.json)。受控拍摄视频成绩不能当作自然手机摄像头准确率；实体手机性能尚未实测。\n')
+          PY
+          gh release create v3.1 out/EmoNexus-Android.apk out/EmoNexus-Windows-x64.zip --target "$RELEASE_SHA" --title '灵犀EmoNexus v3.1' --notes-file apps/v31/RELEASE_NOTES.md --latest
+          gh api repos/$GITHUB_REPOSITORY/releases/tags/v3.1 > release-final.json
+          python -c "import json; a=json.load(open('release-final.json'))['assets']; assert {x['name'] for x in a}=={'EmoNexus-Android.apk','EmoNexus-Windows-x64.zip'}; print('RELEASE_ASSETS_VERIFIED',[(x['name'],x['size']) for x in a])"
+      - name: Download and verify the published packages
+        run: |
+          gh release download v3.1 -R "$GITHUB_REPOSITORY" -D verified-downloads
+          python - <<'PY'
+          import hashlib,pathlib
+          for name in ['EmoNexus-Android.apk','EmoNexus-Windows-x64.zip']:
+              expected=hashlib.sha256(pathlib.Path('out',name).read_bytes()).hexdigest()
+              actual=hashlib.sha256(pathlib.Path('verified-downloads',name).read_bytes()).hexdigest()
+              assert actual==expected
+              print('NEW_RELEASE_DOWNLOAD_VERIFIED',name,actual)
+          PY
+      - name: Verify historical downloads after publishing
+        run: |
+          mkdir legacy-postcheck
+          cd legacy-postcheck
+          python "$GITHUB_WORKSPACE/apps/v31/verify_legacy.py"
