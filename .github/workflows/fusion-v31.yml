@@ -1,0 +1,28 @@
+name: Screen fixed fusion on selection actors only
+on:
+  push:
+    branches: [release/v2.1]
+    paths: ['.github/workflows/fusion-v31.yml','apps/v31/screen_fusion.py']
+permissions:
+  contents: read
+jobs:
+  screen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1 opencv-python-headless==4.10.0.84
+      - uses: actions/cache/restore@v4
+        with:
+          path: apps/v31/color_data
+          key: emonexus-v31-ravdess-fixed-312-clips-r1
+          fail-on-cache-miss: true
+      - run: python apps/v31/prepare_models.py
+      - run: python apps/v31/screen_fusion.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v31-fusion-selection-audit
+          path: apps/v31/ensemble-selection.json
