@@ -1,0 +1,87 @@
+name: Publish verified EmoNexus 3.0
+on:
+  push:
+    branches: [release/v2.1]
+    paths: ['.github/workflows/publish-v30.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERIFIED_RUN: '46229369608'
+      VERIFIED_SHA: '9afae49552bf1e3f6b8cab0da62cdcad7c4b97f2'
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '9afae49552bf1e3f6b8cab0da62cdcad7c4b97f2', fetch-depth: 0}
+      - name: Require all release checks
+        run: |
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN --jq .head_sha)" = "$VERIFIED_SHA"
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN/jobs > verified-jobs.json
+          python -c "import json; jobs=json.load(open('verified-jobs.json'))['jobs']; need=['models','windows','android','web','legacy','review']; assert all(any(j['name']==n and j['conclusion']=='success' for j in jobs) for n in need)"
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/main --jq .object.sha)" = "$VERIFIED_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46229369608'
+          name: v30-models
+          path: release-models
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46229369608'
+          name: v30-windows
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46229369608'
+          name: v30-android
+          path: out
+      - name: Verify historical downloads before publishing
+        run: python apps/v30/verify_legacy.py
+      - name: Publish matching web models and benchmark data
+        run: |
+          mkdir -p docs/model/v30
+          cp -r release-models/. docs/model/v30/
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f docs/model/v30
+          git commit -m 'Publish verified EmoNexus 3.0 inference models and independent benchmark'
+          git push origin HEAD:main
+          echo "RELEASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Create a separate v3.0 release with exactly two packages
+        run: |
+          test -s out/EmoNexus-Android.apk
+          test -s out/EmoNexus-Windows-x64.zip
+          python - <<'PY'
+          import json
+          d=json.load(open('release-models/accuracy.json'))
+          with open('apps/v30/RELEASE_NOTES.md','a') as f:
+              f.write('\n\n## 完整独立评测\n\n原始 FER2013 PrivateTest：'+str(d['examples'])+' 张裁剪人脸，不是手机摄像头准确率。\n\n| 配置 | 准确率 | 宏 F1 |\n|---|---|---|\n')
+              for name,m in d['results'].items():
+                  f.write(f"| {name} | {m['accuracy']*100:.2f}% | {m['macro_f1']:.4f} |\n")
+              f.write('\n[完整结果与混淆矩阵](https://github.com/Benjamin-yy/facial-expression-recognition/blob/main/docs/model/v30/accuracy.json)。未使用历史 B0/B2 数字作为参考；云端耗时不代表真机帧率。\n')
+          PY
+          gh release create v3.0 out/EmoNexus-Android.apk out/EmoNexus-Windows-x64.zip --target "$RELEASE_SHA" --title '灵犀EmoNexus v3.0' --notes-file apps/v30/RELEASE_NOTES.md --latest
+          gh api repos/$GITHUB_REPOSITORY/releases/tags/v3.0 > release-final.json
+          python -c "import json; a=json.load(open('release-final.json'))['assets']; assert {x['name'] for x in a}=={'EmoNexus-Android.apk','EmoNexus-Windows-x64.zip'}; print('RELEASE_ASSETS_VERIFIED',[(x['name'],x['size']) for x in a])"
+      - name: Download and verify the published packages
+        run: |
+          gh release download v3.0 -R "$GITHUB_REPOSITORY" -D verified-downloads
+          python - <<'PY'
+          import hashlib,pathlib
+          for name in ['EmoNexus-Android.apk','EmoNexus-Windows-x64.zip']:
+              expected=hashlib.sha256(pathlib.Path('out',name).read_bytes()).hexdigest()
+              actual=hashlib.sha256(pathlib.Path('verified-downloads',name).read_bytes()).hexdigest()
+              assert actual==expected
+              print('NEW_RELEASE_DOWNLOAD_VERIFIED',name,actual)
+          PY
+      - name: Verify historical downloads after publishing
+        run: |
+          mkdir legacy-postcheck
+          cd legacy-postcheck
+          python "$GITHUB_WORKSPACE/apps/v30/verify_legacy.py"
