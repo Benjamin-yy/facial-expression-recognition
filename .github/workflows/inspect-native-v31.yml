@@ -23,5 +23,5 @@ jobs:
               if p.is_file():
                   print('EVIDENCE_FILE',str(p),p.stat().st_size)
                   if p.suffix in ['.xml','.txt','.log']:
-                      print(p.read_text(errors='replace')[-30000:])
+                      print(p.read_text(errors='replace')[-100000:])
           PY
