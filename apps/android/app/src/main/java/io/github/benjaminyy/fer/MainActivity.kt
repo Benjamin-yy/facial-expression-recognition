@@ -410,7 +410,7 @@ class MainActivity : AppCompatActivity() {
             setGravity(Gravity.BOTTOM)
         }
 
-        d.findViewById<TextView>(R.id.aboutVersion)?.text = "EmoNexus " + (ver ?: "2.2") + " · 端侧实时情感感知"
+        d.findViewById<TextView>(R.id.aboutVersion)?.text = "EmoNexus"
         d.findViewById<TextView>(R.id.aboutModel)?.text = "SWP-Lite++ · ICCE 2026\n" + cfg.classesZh.joinToString(" · ") +
             "\n\n模型：v2.0 EfficientNet-B0（HSEmotion 骨干）+ EmotiEffLib MobileFaceNet（Apache-2.0）\n画面只在本机处理，不上传"
         d.findViewById<View>(R.id.aboutDone)?.setOnClickListener {
