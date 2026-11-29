@@ -118,7 +118,15 @@ class EmotionModel:
         return cv2.resize(out, (size, size), interpolation=interp)
 
     def predict(self, rgb, box):
-        if self.cfg.get("adaptive_min_face",0) and max(box[2],box[3]) < self.cfg["adaptive_min_face"]:
+        adaptive=self.cfg.get("adaptive_min_face",0)
+        low_detail=adaptive and max(box[2],box[3])<adaptive
+        if adaptive and not low_detail:
+            x,y,w,h=box[:4];height,width=rgb.shape[:2]
+            xs=np.clip(np.linspace(x+w*.25,x+w*.75,3).astype(int),0,width-1)
+            ys=np.clip(np.linspace(y+h*.25,y+h*.75,3).astype(int),0,height-1)
+            colors=rgb[np.ix_(ys,xs)]
+            low_detail=float((colors.max(2)-colors.min(2)).mean())<8
+        if adaptive and low_detail:
             if self._fallback is None:
                 self._fallback = EmotionModel(os.path.join(os.path.dirname(self.model_dir),"fast"),self.prefer_gpu)
             return self._fallback.predict(rgb,box)

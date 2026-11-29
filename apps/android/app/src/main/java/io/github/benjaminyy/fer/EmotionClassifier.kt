@@ -262,7 +262,19 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String
     }
 
     fun predict(src: Bitmap, box: RectF, landmarks: List<FaceLandmark> = emptyList()): FloatArray {
-        if (cfg.adaptiveMinFace > 0 && max(box.width(),box.height()) < cfg.adaptiveMinFace) {
+        var lowDetail = max(box.width(),box.height()) < cfg.adaptiveMinFace
+        if (cfg.adaptiveMinFace > 0 && !lowDetail) {
+            var chroma=0
+            for (ix in 1..3) for (iy in 1..3) {
+                val x=(box.left+box.width()*ix/4).toInt().coerceIn(0,src.width-1)
+                val y=(box.top+box.height()*iy/4).toInt().coerceIn(0,src.height-1)
+                val pixel=src.getPixel(x,y)
+                val rgb=listOf(Color.red(pixel),Color.green(pixel),Color.blue(pixel))
+                chroma+=rgb.max()-rgb.min()
+            }
+            lowDetail=chroma/9f < 8f
+        }
+        if (cfg.adaptiveMinFace > 0 && lowDetail) {
             val model = smallFaceModel ?: EmotionClassifier(context,"fast",acceleration).also { smallFaceModel=it }
             return model.predict(src,box,landmarks)
         }

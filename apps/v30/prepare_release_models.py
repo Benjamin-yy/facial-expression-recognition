@@ -16,7 +16,7 @@ def main():
         (dest/"config.json").write_text(json.dumps(cfg,ensure_ascii=False,indent=2),encoding="utf-8")
     attribution={"research_model":"CMNet (IEEE TIP 2026, doi:10.1109/TIP.2026.3688163)","research_source":natural["source"],"research_upstream":natural["upstream_commit"],
                  "low_resolution_model":"SWSL ResNet-18 (external FER2013 checkpoint; not a new 2026 architecture)","low_resolution_source":compact["source"],
-                 "routing":"Smart mode uses CMNet for faces >=112 pixels and SWSL for smaller faces. Power-saving mode uses SWSL only.",
+                 "routing":"Smart mode uses CMNet for detailed colour faces and SWSL for faces below112 pixels or near-grayscale crops. Power-saving mode uses SWSL only.",
                  "training_performed":False,"classes":natural["classes"],"onnx_sha256":{"cmnet":natural["sha256"],"lowres":compact["sha256"]}}
     (root/"attribution.json").write_text(json.dumps(attribution,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps(attribution,indent=2))

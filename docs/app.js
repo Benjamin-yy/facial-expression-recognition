@@ -168,7 +168,15 @@ function cropTensor(source, det, size, W, H, config=cfg) {
 }
 async function classify(source,det,W,H){
   let activeSession=session,config=cfg;
-  if(cfg.adaptive_min_face && Math.max(det.boundingBox.width,det.boundingBox.height)<cfg.adaptive_min_face){
+  let lowDetail=cfg.adaptive_min_face && Math.max(det.boundingBox.width,det.boundingBox.height)<cfg.adaptive_min_face;
+  if(cfg.adaptive_min_face && !lowDetail){
+    const b=det.boundingBox;crop.width=crop.height=3;cctx.setTransform(1,0,0,1,0,0);
+    cctx.drawImage(source,b.originX+b.width*.25,b.originY+b.height*.25,b.width*.5,b.height*.5,0,0,3,3);
+    const px=cctx.getImageData(0,0,3,3).data;let chroma=0;
+    for(let i=0;i<px.length;i+=4)chroma+=Math.max(px[i],px[i+1],px[i+2])-Math.min(px[i],px[i+1],px[i+2]);
+    lowDetail=chroma/9<8;
+  }
+  if(cfg.adaptive_min_face && lowDetail){
     if(!alternateSession){
       alternateCfg=await fetch("model/v30/fast/config.json").then(r=>r.json());
       const bytes=await fetch(new URL("model/v30/fast/"+alternateCfg.model_file,location.href)).then(r=>r.arrayBuffer());

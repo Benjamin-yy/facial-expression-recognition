@@ -1045,7 +1045,7 @@ def selftest(out):
     try:
         for key in ["balanced", "fast"]:
             m = fer_core.EmotionModel(str(model_root() / key), prefer_gpu=False)
-            img = np.full((480, 640, 3), 128, np.uint8)
+            img = np.empty((480,640,3),np.uint8);img[:]=(185,115,65)
             lm = [[280, 200], [360, 205], [320, 250], [290, 300], [350, 302]]
             p = m.predict(img, (230, 130, 180, 220, 0.9, lm))
             assert m.classes == CLASSES and len(p) == N and np.isfinite(p).all() and abs(p.sum() - 1) < 1e-4

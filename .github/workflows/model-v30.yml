@@ -1,24 +1,10 @@
-name: Verify EmoNexus 3.0 official model
+name: Archived model research
 on:
-  push:
-    branches: [release/v2.1]
-    paths: ['apps/v30/prepare_models.py', '.github/workflows/model-v30.yml', 'apps/v30/evaluate_models.py', 'apps/v30/probe_swp.py', 'apps/v30/prepare_swp.py', 'apps/v30/prepare_cmnet.py', 'apps/v30/prepare_lowres.py']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  models:
+  note:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.11'}
-      - run: pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install timm==1.0.22 numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1 pyarrow==19.0.1 gdown==5.2.0
-      - run: python apps/v30/prepare_cmnet.py
-      - run: python apps/v30/prepare_lowres.py
-      - run: python apps/v30/evaluate_models.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: v30-models
-          path: apps/v30/model/
+      - run: echo 'Release validation is performed by build-v30.yml'
