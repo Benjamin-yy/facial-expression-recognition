@@ -32,7 +32,7 @@ with sync_playwright() as p:
     page.set_content(template.replace('__PAYLOAD__',json.dumps(data)))
     assert page.locator('#momentBars .row').count()==7
     assert page.locator('#momentLabel').inner_text()=='开心'
-    page.locator('#seek').fill('19');page.locator('#seek').dispatch_event('input')
+    page.locator('#seek').evaluate("(el)=>{el.value='19';el.dispatchEvent(new Event('input'))}")
     assert page.locator('#momentLabel').inner_text()=='平静'
     assert page.locator('#matrix div').count()==64
     assert '开场' in page.locator('#marks').inner_text()
