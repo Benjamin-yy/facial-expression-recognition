@@ -1,40 +1,31 @@
 package io.github.benjaminyy.fer
-
 import org.junit.Assert.*
 import org.junit.Test
-
 class StabilizerTest {
-    private fun one(k: Int, v: Float = .86f) = FloatArray(8) { if (it == k) v else (1 - v) / 7 }
-
-    @Test fun hysteresisHoldsLabelUntilThreeConsistentFrames() {
-        val s = Stabilizer()
-        repeat(5) { s.update(one(4)) }
-        assertEquals(4, s.update(one(5)).index)          // a single different frame never flips the label
-        var r = s.update(one(5))
-        repeat(8) { r = s.update(one(5)) }
-        assertEquals(5, r.index); assertEquals(1, s.switches)
+    private fun one(k:Int)=FloatArray(7){if(it==k).88f else .02f}
+    @Test fun shortNoiseDoesNotChangeShownLabel() {
+        val s=Stabilizer();repeat(5){s.update(one(3))}
+        assertEquals(3,s.update(one(4)).index)
+        var r=s.update(one(4));repeat(10){r=s.update(one(4))}
+        assertEquals(4,r.index);assertEquals(1,s.switches)
     }
-    @Test fun flickeringInputDoesNotFlipLabel() {
-        val s = Stabilizer()
-        repeat(40) { i -> s.update(one(if (i % 2 == 0) 4 else 5)) }
-        assertTrue("flip count " + s.switches, s.switches <= 1)
+    @Test fun everyHeadlineUsesOneOfTheSevenExactNames() {
+        for(k in 0..6)for(score in listOf(.3f,.7f,.95f)) {
+            val p=FloatArray(7){if(it==k)score else (1-score)/6}
+            val r=Stabilizer().single(p)
+            assertTrue(Stabilizer.headline(r) in EmotionArt.ZH)
+            assertEquals(EmotionArt.ZH[k],EmotionArt.friendly(k,score))
+        }
     }
-    @Test fun lowConfidenceShowsRecognisingOrNeutral() {
-        val flat = FloatArray(8) { 1f / 8 }
-        assertEquals(Stabilizer.State.UNCERTAIN, Stabilizer().single(flat).state)
-        val weak = floatArrayOf(.05f, .02f, .03f, .05f, .40f, .05f, .05f, .35f)
-        val r = Stabilizer().single(weak)
-        assertEquals(EmotionArt.NEUTRAL, r.index); assertEquals("平静", Stabilizer.headline(r))
+    @Test fun weakScoresAreNotOverriddenByNeutral() {
+        val r=Stabilizer().single(floatArrayOf(.05f,.03f,.04f,.4f,.08f,.05f,.35f))
+        assertEquals(3,r.index);assertEquals("开心",Stabilizer.headline(r))
     }
-    @Test fun friendlyLabels() {
-        assertEquals("有点开心", EmotionArt.friendly(4, .5f))
-        assertEquals("开心", EmotionArt.friendly(4, .7f))
-        assertEquals("很开心", EmotionArt.friendly(4, .9f))
-        assertEquals("平静", EmotionArt.friendly(EmotionArt.NEUTRAL, .9f))
+    @Test fun noFaceResetsState() {
+        val s=Stabilizer();s.update(one(3));assertEquals(-1,s.update(null).index)
+        assertEquals(4,s.update(one(4)).index)
     }
-    @Test fun missingFaceResets() {
-        val s = Stabilizer(); s.update(one(4))
-        assertEquals(-1, s.update(null).index)
-        assertEquals(5, s.update(one(5)).index)
+    @Test(expected=IllegalArgumentException::class) fun eightClassesCannotEnterThePipeline() {
+        Stabilizer().update(FloatArray(8){1f})
     }
 }

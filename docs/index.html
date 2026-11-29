@@ -3,20 +3,20 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>灵犀 EmoNexus · 端侧实时情感感知</title>
-<meta name="description" content="灵犀 EmoNexus v2.2：在浏览器本地实时识别 7 种表情和平静状态，画面不上传。精度模式为 v2.0 EfficientNet-B0 与 EmotiEffLib MobileFaceNet 融合。" />
-<link rel="icon" href="favicon.ico?v=22" sizes="any" />
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=22" />
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=22" />
+<title>灵犀 EmoNexus</title>
+<meta name="description" content="灵犀EmoNexus：实时七类表情识别、观察手记与情绪变化回看。" />
+<link rel="icon" href="favicon.ico?v=30" sizes="any" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=30" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=30" />
 <meta name="theme-color" content="#F4F5FB" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#12131C" media="(prefers-color-scheme: dark)" />
-<link rel="stylesheet" href="style.css?v=22" />
+<link rel="stylesheet" href="style.css?v=30" />
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img src="icon-192.png?v=22" alt="" width="34" height="34" /><div><b>灵犀</b><span>EmoNexus · 端侧实时情感感知</span></div></div>
+  <div class="brand"><img src="icon-192.png?v=30" alt="" width="34" height="34" /><div><b>灵犀</b><span>EmoNexus</span></div></div>
   <div class="actions">
-    <div class="seg" id="presetSeg"><button data-p="balanced" class="on">精度</button><button data-p="fast">极速</button></div>
+    <div class="seg" id="presetSeg"><button data-p="balanced" class="on">精细</button><button data-p="fast">均衡</button></div>
     <button class="icon" id="historyBtn" title="历史记录">⟲</button>
     <button class="icon" id="settingsBtn" title="设置">⚙</button>
     <button class="icon" id="themeBtn" title="深色 / 浅色">◐</button>
@@ -25,7 +25,8 @@
 
 <main class="layout">
   <section class="stage-col">
-    <div class="stage" id="stage">
+    <div class="observation"><select id="sessionMode" aria-label="观察方式"><option value="0">日常观察</option><option value="30">专注片刻 · 30 秒</option><option value="60">演讲练习 · 60 秒</option><option value="180">深度观察 · 3 分钟</option></select><button id="markBtn">＋ 标记</button></div>
+<div class="stage" id="stage">
       <video id="video" playsinline muted></video>
       <img id="still" alt="" hidden />
       <canvas id="overlay"></canvas>
@@ -57,21 +58,15 @@
 </main>
 
 <section class="downloads card">
-  <h3>本地应用 v2.2（更快、可离线）</h3>
+  <h3>本地应用 3.0（更快、可离线）</h3>
   <div class="dl">
-    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.2/EmoNexus-Windows-x64.zip?v=22">Windows 版 · ZIP</a>
-    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v2.2/EmoNexus-Android.apk?v=22">Android 版 · APK</a>
-    <a class="dl-more" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases" target="_blank" rel="noopener">全部版本（v1.0 / v2.0 / v2.1 保留）</a>
+    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.0/EmoNexus-Windows-x64.zip?v=30">Windows 版 · ZIP</a>
+    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.0/EmoNexus-Android.apk?v=30">Android 版 · APK</a>
+    <a class="dl-more" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases" target="_blank" rel="noopener">全部版本</a>
   </div>
 </section>
 
-<section class="about card">
-  <h3>关于</h3>
-  <p>精度模式：本项目 v2.0 的 EfficientNet-B0（HSEmotion 骨干，含翻转 TTA）×0.7 + EmotiEffLib MobileFaceNet ×0.3 概率融合，并由 MobileFaceNet 提供“平静”概率；极速模式：MobileFaceNet 单模型。共 8 类：生气、轻蔑、厌恶、恐惧、开心、悲伤、惊讶、平静。人脸检测为 MediaPipe BlazeFace，按双眼关键点摆正后裁剪。</p>
-  <p>显示规则：概率 EMA 平滑 + 5 帧投票 + 连续 3 帧一致才切换标签；最高概率低于 45% 时显示“识别中…”，表情较弱时显示“平静”。</p>
-  <p id="accLine">评估（同一 1,999 张去重测试子集，7 类）：融合模型 83.1% / 宏 F1 0.786，v2.0 模型 82.9% / 0.780；详细见 <a href="https://github.com/Benjamin-yy/facial-expression-recognition/blob/main/results/v22_eval.md" target="_blank" rel="noopener">评估报告</a>。识别结果只是模型统计，不代表真实情绪或心理状态。</p>
-  <p>代码：<a href="https://github.com/Benjamin-yy/facial-expression-recognition" target="_blank" rel="noopener">github.com/Benjamin-yy/facial-expression-recognition</a></p>
-</section>
+<section class="about card"><h3>灵犀 EmoNexus</h3><p>七类表情，汇成一份观察手记。</p><a href="https://github.com/Benjamin-yy/facial-expression-recognition" target="_blank" rel="noopener">项目与版本记录 ↗</a></section>
 
 <dialog id="settings" class="sheet">
   <form method="dialog">
@@ -79,7 +74,7 @@
     <label>最高帧率 <select id="setFps"><option>10</option><option selected>15</option><option>20</option><option>30</option></select></label>
     <label>平滑程度 <select id="setSmooth"><option value="0.6">灵敏</option><option value="1" selected>标准</option><option value="1.6">平稳</option></select></label>
     <label class="row">多人识别（最多 3 人） <input type="checkbox" id="setMulti" /></label>
-    <p class="hint">最高概率低于 45% 显示“识别中…”；表情较弱且平静概率 ≥ 25% 显示“平静”。</p>
+    
     <menu><button value="ok" class="primary">完成</button></menu>
   </form>
 </dialog>
@@ -92,11 +87,11 @@
   </form>
 </dialog>
 
-<footer>© Benjamin-yy · 灵犀 EmoNexus v2.2</footer>
+<footer>© Benjamin-yy · 灵犀 EmoNexus 3.0</footer>
 
 <link rel="preload" href="vendor/ort/ort-wasm-simd-threaded.wasm" as="fetch" type="application/wasm" crossorigin />
 <script src="coi-serviceworker.min.js"></script>
 <script src="vendor/ort/ort.wasm.min.js"></script>
-<script type="module" src="app.js?v=22"></script>
+<script type="module" src="app.js?v=30"></script>
 </body>
 </html>

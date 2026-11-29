@@ -1,19 +1,19 @@
-// 灵犀 EmoNexus v2.2 · web. Same model files, preprocessing and label rules as the Windows / Android apps.
+// 灵犀 EmoNexus 3.0 · web. Same model files, preprocessing and label rules as the Windows / Android apps.
 import { FaceDetector, FilesetResolver } from "./vendor/mediapipe/vision_bundle.mjs";
 
-const CLASSES = ["anger", "contempt", "disgust", "fear", "happiness", "sadness", "surprise", "neutral"];
-const ZH = ["生气", "轻蔑", "厌恶", "恐惧", "开心", "悲伤", "惊讶", "平静"];
-const EMOJI = ["😠", "😏", "🤢", "😨", "😊", "😢", "😮", "😐"];
-const COLORS = ["#e5737a", "#b48b6c", "#72ad86", "#9d86c6", "#eeb44f", "#6f97cc", "#ef9a6b", "#9aa3b5"];
-const N = CLASSES.length, NEUTRAL = 7;
-const MODEL_V = "22";
+const CLASSES = ["anger", "disgust", "fear", "happiness", "sadness", "surprise", "neutral"];
+const ZH = ["生气", "厌恶", "恐惧", "开心", "悲伤", "惊讶", "平静"];
+const EMOJI = ["😠", "🤢", "😨", "😊", "😢", "😮", "😐"];
+const COLORS = ["#e5737a", "#72ad86", "#9d86c6", "#eeb44f", "#6f97cc", "#ef9a6b", "#9aa3b5"];
+const N = CLASSES.length, NEUTRAL = 6;
+const MODEL_V = "30";
 
 const $ = (id) => document.getElementById(id);
 const video = $("video"), still = $("still"), overlay = $("overlay"), octx = overlay.getContext("2d");
 const stage = $("stage"), statusEl = $("status");
 const crop = document.createElement("canvas"), cctx = crop.getContext("2d", { willReadFrequently: true });
 
-let detector, session, cfg, stream, facing = "user", running = false, busy = false, preset = localStorage.getItem("emx-preset") || "balanced";
+let detector, session, cfg, stream, facing = "user", running = false, busy = false, preset = localStorage.getItem("emx-preset") || "fast";
 let settings = Object.assign({ fps: 15, smooth: 1, multi: false }, JSON.parse(localStorage.getItem("emx-settings") || "{}"));
 let log = null, stabs = [], lastFaces = [], current = null, lastRun = 0, fps = 0, lastT = 0, lastView = { faces: [] };
 
@@ -25,13 +25,7 @@ class Stabilizer {
     this.minConf = g.min_confidence ?? 0.45; this.weakNeutral = g.weak_neutral ?? 0.25; this.reset();
   }
   reset() { this.ema = null; this.hist = []; this.shown = -1; this.pending = -1; this.pendingCount = 0; this.switches = 0; }
-  gate(k, state, s) {
-    if (s[k] < this.minConf) {
-      if (k !== NEUTRAL && s[NEUTRAL] >= this.weakNeutral) return { k: NEUTRAL, state: "weak", p: s };
-      return { k, state: "uncertain", p: s };
-    }
-    return { k, state, p: s };
-  }
+  gate(k,state,s) { return {k,state,p:s}; }
   update(p) {
     if (!p) { this.ema = null; this.hist = []; this.shown = -1; this.pending = -1; this.pendingCount = 0; return { k: -1, state: "none", p: null }; }
     const sum = p.reduce((a, b) => a + b, 0) || 1, q = p.map((v) => v / sum);
@@ -52,20 +46,21 @@ class Stabilizer {
   single(p) { const sum = p.reduce((a, b) => a + b, 0) || 1, q = p.map((v) => v / sum); return this.gate(argmax(q), "stable", q); }
 }
 const argmax = (a) => a.reduce((b, v, i) => (v > a[b] ? i : b), 0);
-const friendly = (k, c) => (k < 0 ? "未检测到人脸" : k === NEUTRAL ? "平静" : c < 0.6 ? "有点" + ZH[k] : c >= 0.85 ? "很" + ZH[k] : ZH[k]);
-const headline = (r) => (!r || r.k < 0 ? "未检测到人脸" : r.state === "uncertain" ? "识别中…" : friendly(r.k, r.p[r.k]));
+const friendly = (k,c) => ZH[k] || "—";
+const headline = r => r?.p ? ZH[r.k] : "—";
 const newStab = () => new Stabilizer(cfg.gate || {}, +settings.smooth);
 
 // ---------------------------------------------------------------- session log (0.5 s samples)
 class SessionLog {
-  constructor(mode) { this.mode = mode; this.started = new Date(); this.t0 = performance.now(); this.samples = []; }
+  constructor(mode) { this.mode = mode; this.started = new Date(); this.t0 = performance.now(); this.samples = []; this.markers=[];this.title=$("sessionMode").selectedOptions[0].textContent;this.cached=null; }
   add(p, k, force) {
     const t = (performance.now() - this.t0) / 1000;
     const last = this.samples[this.samples.length - 1];
     if (!force && last && t - last.t < 0.5) return false;
-    this.samples.push({ t, p: p ? p.slice() : null, k: p ? k : -1 }); return true;
+    this.samples.push({ t, p: p ? p.slice() : null, k: p ? k : -1 }); this.cached=null;return true;
   }
   summary() {
+    if(this.cached)return this.cached;
     const v = this.samples.filter((s) => s.p), n = v.length, means = new Array(N).fill(0), shares = new Array(N).fill(0);
     let conf = 0, delta = 0, pairs = 0, flips = 0, prev = null, prevK = -1;
     for (const s of this.samples) {
@@ -76,7 +71,7 @@ class SessionLog {
       prev = s.p;
     }
     const minutes = n * 0.5 / 60;
-    return { n, duration: this.samples.length ? this.samples[this.samples.length - 1].t : 0, means, shares, conf,
+    return this.cached = { n, duration: this.samples.length ? this.samples[this.samples.length - 1].t : 0, means, shares, conf,
       stability: pairs ? 1 - delta / pairs : null, flips, flipsPerMin: minutes >= 0.25 ? flips / minutes : null };
   }
   narrative() {
@@ -85,7 +80,7 @@ class SessionLog {
     let t = `本次共记录 ${Math.round(s.duration)} 秒、${s.n} 个有效采样。模型输出以「${ZH[o[0]]}」为主（平均 ${Math.round(s.means[o[0]] * 100)}%），其次是「${ZH[o[1]]}」（${Math.round(s.means[o[1]] * 100)}%）。`;
     if (s.stability != null) t += `相邻采样的预测稳定度 ${Math.round(s.stability * 100)}%，表情${s.stability >= 0.9 ? "非常平稳" : s.stability >= 0.75 ? "较平稳" : "变化较多"}。`;
     if (s.flipsPerMin != null) t += `显示标签每分钟切换约 ${s.flipsPerMin.toFixed(1)} 次。`;
-    return t + "以上只是表情识别模型的统计，不代表真实情绪、心理状态或性格。";
+    return t;
   }
 }
 
@@ -122,8 +117,9 @@ async function fetchWithProgress(url, onp) {
 
 async function loadModel(p) {
   if (session) { try { await session.release(); } catch (e) {} session = null; }
-  cfg = await fetch(`model/v22/${p}/config.json?v=${MODEL_V}`).then((r) => r.json());
-  const buf = await fetchWithProgress(`model/v22/${p}/emotion.onnx?v=${MODEL_V}`, (r, t) =>
+  cfg = await fetch(`model/v30/${p}/config.json?v=${MODEL_V}`).then((r) => r.json());
+  if(JSON.stringify(cfg.classes)!==JSON.stringify(CLASSES))throw new Error("Seven-class contract required");
+  const buf = await fetchWithProgress(`model/v30/shared/emotion.onnx?v=${MODEL_V}`, (r, t) =>
     ($("head").textContent = `正在下载模型… ${(r / 1048576).toFixed(1)}${t ? " / " + (t / 1048576).toFixed(1) : ""} MB`));
   session = await ort.InferenceSession.create(buf, { executionProviders: ["wasm"] });
   stabs = [newStab(), newStab(), newStab()];
@@ -167,7 +163,20 @@ async function classify(source, det, W, H) {
   const feeds = {};
   for (const { name, size } of cfg.inputs) feeds[name] = cropTensor(source, det, size, W, H);
   const out = await session.run(feeds);
-  return Array.from(out[cfg.output || "probs"].data.slice(0, N));
+  let p=Array.from(out[cfg.output || "probs"].data);
+  if(cfg.tta_flip){
+    const flipped={};
+    for(const [name,tensor] of Object.entries(feeds)){
+      const size=tensor.dims[3],area=size*size,data=new Float32Array(tensor.data.length);
+      for(let c=0;c<3;c++)for(let y=0;y<size;y++)for(let x=0;x<size;x++)data[c*area+y*size+x]=tensor.data[c*area+y*size+size-1-x];
+      flipped[name]=new ort.Tensor("float32",data,tensor.dims);
+    }
+    const q=(await session.run(flipped))[cfg.output||"probs"].data;p=p.map((v,i)=>(v+q[i])*.5);
+    Object.values(flipped).forEach(t=>t.dispose?.());
+  }
+  Object.values(feeds).forEach(t=>t.dispose?.());
+  if(p.length!==N||!p.every(v=>Number.isFinite(v)&&v>=0))throw new Error("Invalid seven-class output");
+  return p;
 }
 
 // ---------------------------------------------------------------- rendering
@@ -183,7 +192,7 @@ function renderResult(r) {
   $("sub").textContent = `${ZH[r.k]} · ${CLASSES[r.k]}` + (top !== r.k ? `  ｜ 最高 ${ZH[top]} ${Math.round(r.p[top] * 100)}%` : "");
   $("dot").textContent = unc ? "…" : EMOJI[r.k]; $("dot").style.background = unc ? "" : COLORS[r.k] + "44";
   $("conf").textContent = Math.round(r.p[r.k] * 100) + "%"; $("conf").style.color = unc ? css("--muted") : COLORS[r.k];
-  const chip = { changing: "变化中", weak: "表情较弱", uncertain: "置信度低" }[r.state];
+  const chip = { changing: "变化中", weak: "表情较弱", uncertain: "得分低" }[r.state];
   $("chip").hidden = !chip; $("chip").textContent = chip || "";
   for (let i = 0; i < N; i++) setBar(i, r.p[i], i === r.k && !unc);
 }
@@ -241,7 +250,7 @@ function drawRadar(target, size) {
   g.beginPath(); for (let i = 0; i <= N; i++) { const [x, y] = pt(i % N, R * Math.max(0.015, means[i % N])); i ? g.lineTo(x, y) : g.moveTo(x, y); }
   g.fillStyle = "rgba(99,102,217,.3)"; g.fill(); g.strokeStyle = target ? "#6366d9" : css("--accent"); g.lineWidth = 2.5; g.stroke(); g.textAlign = "start";
   if (!target) {
-    $("metrics").textContent = s && s.n ? `有效采样 ${s.n} · 时长 ${s.duration.toFixed(0)} 秒 · 平均置信度 ${Math.round(s.conf * 100)}%\n预测稳定度 ${s.stability != null ? Math.round(s.stability * 100) + "%" : "样本不足"} · 标签切换 ${s.flipsPerMin != null ? s.flipsPerMin.toFixed(1) + " 次/分" : "样本不足"}\n\n${log.narrative()}` : "暂无记录";
+    $("metrics").textContent = s && s.n ? `有效采样 ${s.n} · 时长 ${s.duration.toFixed(0)} 秒 · 平均得分 ${Math.round(s.conf * 100)}%\n预测稳定度 ${s.stability != null ? Math.round(s.stability * 100) + "%" : "样本不足"} · 标签切换 ${s.flipsPerMin != null ? s.flipsPerMin.toFixed(1) + " 次/分" : "样本不足"}\n\n${log.narrative()}` : "暂无记录";
   }
 }
 
@@ -328,31 +337,33 @@ function snapshot() {
   const a = document.createElement("a"); a.download = "EmoNexus-" + Date.now() + ".png"; a.href = out.toDataURL("image/png"); a.click();
   status("截图已下载（带水印）");
 }
-function reportHtml() {
-  const s = log.summary(), rc = document.createElement("canvas"); rc.width = rc.height = 380; drawRadar(rc, 380);
-  const bars = s.means.map((v, i) => `<div class=r><span>${ZH[i]}</span><div class=t><i style="width:${(v * 100).toFixed(1)}%;background:${COLORS[i]}"></i></div><b>${(v * 100).toFixed(1)}%</b></div>`).join("");
-  const rects = log.samples.map((x) => `<rect x="${(x.t / Math.max(s.duration, 1)) * 960}" y="0" width="${Math.max(0.3, (0.5 / Math.max(s.duration, 1)) * 960)}" height="40" fill="${x.p ? COLORS[x.k] : "#c9cedb"}"/>`).join("");
-  return `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>EmoNexus 情绪画像</title><style>body{margin:0;background:#f4f5fb;color:#262b45;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}main{max-width:900px;margin:auto;padding:24px}section{background:#fff;border-radius:22px;padding:22px;margin:14px 0}p{color:#7f86a0}.r{display:flex;align-items:center;gap:12px;margin:10px 0}.r span{width:42px}.r b{width:60px;text-align:right}.t{flex:1;height:10px;background:#e3e5f0;border-radius:6px;overflow:hidden}.t i{display:block;height:100%}</style><main><p>灵犀 EmoNexus · 情绪画像 v2.2</p><h1>本次情绪画像</h1><p>${log.started.toLocaleString("zh-CN")} · ${log.mode} · ${cfg.name}</p><section><p style="color:#262b45;line-height:1.8">${log.narrative()}</p></section><section><h2>八维表情画像</h2><img src="${rc.toDataURL()}" width=380 style="max-width:100%">${bars}</section><section><h2>情绪时间轴</h2><svg viewBox="0 0 960 40" width="100%">${rects}</svg><p>0 → ${s.duration.toFixed(1)} 秒 · 每 0.5 秒采样</p></section></main>`;
+let templatePromise=fetch("report.html").then(r=>{if(!r.ok)throw new Error("报告模板未就绪");return r.text()});
+function payload(){return {version:"3.0",classes:CLASSES,started:log.started.toISOString(),mode:log.mode,model:cfg.name,title:log.title,markers:log.markers,timeline:log.samples,summary:log.summary()}}
+async function reportHtml(data=payload()){return (await templatePromise).replace("__PAYLOAD__",JSON.stringify(data).replace(/<\//g,"<\\/"))}
+async function openReport(){
+  if(running)stopCamera();if(!log?.summary().n){status("暂无记录");return}
+  const w=window.open("about:blank","_blank");
+  try{const html=await reportHtml(),url=URL.createObjectURL(new Blob([html],{type:"text/html"}));
+    if(w)w.location.href=url;const a=document.createElement("a");a.href=url;a.download="EmoNexus-report-"+Date.now()+".html";a.click();status("观察手记已导出")
+  }catch(e){w?.close();status(e.message)}
 }
-function openReport() {
-  if (running) stopCamera();
-  if (!log || !log.summary().n) { status("暂无记录"); return; }
-  const url = URL.createObjectURL(new Blob([reportHtml()], { type: "text/html" }));
-  const a = document.createElement("a"); a.href = url; a.download = "EmoNexus-report-" + Date.now() + ".html"; a.click();
-  window.open(url, "_blank"); status("报告已生成并下载");
+function historyDB(){return new Promise((resolve,reject)=>{let q=indexedDB.open("EmoNexusStudio",1);q.onupgradeneeded=()=>q.result.createObjectStore("sessions",{keyPath:"started"});q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)})}
+async function saveHistory(){
+  if(!log?.summary().n)return;
+  try{let db=await historyDB(),tx=db.transaction("sessions","readwrite");tx.objectStore("sessions").put(payload());tx.oncomplete=()=>db.close();tx.onerror=()=>{db.close();status("记录保存失败")}}
+  catch(e){status("记录保存失败")}
 }
-function saveHistory() {
-  if (!log) return; const s = log.summary(); if (!s.n) return;
-  const h = JSON.parse(localStorage.getItem("emx-history") || "[]");
-  h.unshift({ at: log.started.toISOString(), mode: log.mode, dur: s.duration, top: argmax(s.means), stab: s.stability, flips: s.flipsPerMin, text: log.narrative() });
-  localStorage.setItem("emx-history", JSON.stringify(h.slice(0, 50)));
-}
-$("historyBtn").onclick = () => {
-  const h = JSON.parse(localStorage.getItem("emx-history") || "[]");
-  $("historyList").innerHTML = h.length ? h.map((x) => `<li>${new Date(x.at).toLocaleString("zh-CN", { hour12: false })} · ${x.mode === "camera" ? "摄像头" : "照片"} · ${Math.round(x.dur)} 秒 · 主要：${ZH[x.top]}<small>${x.text}</small></li>`).join("") : "<li>还没有记录</li>";
-  $("history").showModal();
+$("historyBtn").onclick=async()=>{
+  const db=await historyDB(),q=db.transaction("sessions").objectStore("sessions").getAll();
+  q.onsuccess=()=>{db.close();const h=q.result.sort((a,b)=>b.started.localeCompare(a.started));
+    $("historyList").replaceChildren();
+    if(!h.length){$("historyList").textContent="暂无记录"}
+    h.forEach(x=>{const li=document.createElement("li"),button=document.createElement("button");button.textContent=new Date(x.started).toLocaleString("zh-CN")+" · "+(x.title||"观察手记");
+      button.onclick=async()=>{const w=window.open("about:blank");const html=await reportHtml(x);if(w)w.location.href=URL.createObjectURL(new Blob([html],{type:"text/html"}))};li.appendChild(button);$("historyList").appendChild(li)});
+    $("history").showModal();
+  }
 };
-$("clearHistory").onclick = () => localStorage.removeItem("emx-history");
+$("clearHistory").onclick = async () => {let db=await historyDB();let tx=db.transaction("sessions","readwrite");tx.objectStore("sessions").clear();tx.oncomplete=()=>db.close()};
 $("settingsBtn").onclick = () => { $("setFps").value = settings.fps; $("setSmooth").value = settings.smooth; $("setMulti").checked = settings.multi; $("settings").showModal(); };
 $("settings").addEventListener("close", () => {
   settings = { fps: +$("setFps").value, smooth: +$("setSmooth").value, multi: $("setMulti").checked };
@@ -370,3 +381,7 @@ $("shotBtn").onclick = snapshot;
 $("reportBtn").onclick = openReport;
 addEventListener("resize", () => { drawTimeline(); drawRadar(); });
 init();
+
+$("markBtn").onclick=()=>{if(!log?.samples.length)return;log.markers.push({t:log.samples.at(-1).t,label:"关键时刻"});status("已标记 · "+log.markers.length)};
+setInterval(()=>{if(!running||!log)return;let n=+$("sessionMode").value;if(n&&performance.now()-log.t0>=n*1000){stopCamera();status("观察完成")}},500);
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&running)stopCamera()});

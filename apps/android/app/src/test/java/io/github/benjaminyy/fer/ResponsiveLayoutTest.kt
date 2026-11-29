@@ -50,6 +50,9 @@ class ResponsiveLayoutTest {
             if(w<700) assertTrue("Camera too small at "+w+"x"+h+": "+preview.height, preview.height>=minOf(h*0.42f, w*1.3f))
             assertEquals(if(w>=700)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL,
                 activity.findViewById<LinearLayout>(R.id.contentColumns).orientation)
+            activity.findViewById<View>(R.id.navInsights).performClick();layout();layout()
+            assertEquals(View.VISIBLE,activity.findViewById<View>(R.id.insightsColumn).visibility)
+            activity.findViewById<View>(R.id.navLive).performClick();layout();layout()
             val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
             decor.draw(Canvas(bitmap))
             val folder=File("build/reports/ui").apply { mkdirs() }

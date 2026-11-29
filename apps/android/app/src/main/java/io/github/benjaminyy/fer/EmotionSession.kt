@@ -10,7 +10,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.*
 
-/** Equal-interval observations of model output (0.5 s). A missing face breaks a transition. Not a diagnosis. */
+/** Equal-interval observations of model output (0.5 s). A missing face breaks a transition.  */
 class SessionLog(val mode: String, val model: String, private val clock: Long) {
     data class Sample(val t: Float, val p: FloatArray?, val k: Int)
     data class Summary(val n: Int, val duration: Float, val means: FloatArray, val shares: FloatArray,
@@ -19,6 +19,17 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
     var started: String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date())
         private set
     val samples = mutableListOf<Sample>()
+    data class Marker(val t: Float, val label: String)
+    val markers = mutableListOf<Marker>()
+    var title = "日常观察"
+    fun mark(label: String = "关键时刻"): Boolean {
+        val last = samples.lastOrNull() ?: return false
+        markers += Marker(last.t,label); return true
+    }
+    fun csv(): String = "\uFEFFseconds,label," + EmotionArt.CLASSES.joinToString(",") + "\r\n" +
+        samples.joinToString("\r\n") { s -> s.t.toString() + "," + (if(s.p==null)"" else EmotionArt.CLASSES[s.k]) + "," +
+            (s.p?.joinToString(",") ?: List(EmotionArt.N){""}.joinToString(",")) }
+
     private val n = EmotionArt.N
     private val sums = FloatArray(n)
     private val counts = FloatArray(n)
@@ -42,7 +53,7 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
         val k = if (value == null) -1 else if (label in 0 until n) label else top
         samples += Sample(t, value, k)
         cached = null
-        if (value == null) { previous = null; return true }
+        if (value == null) { previous = null; lastLabel = -1; return true }
         validCount++
         for (i in 0 until n) sums[i] += value[i]
         counts[k]++; confidenceSum += value[top]
@@ -69,6 +80,7 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
     fun snapshot(): SessionLog {
         val copy = SessionLog(mode, model, clock)
         copy.started = started
+        copy.title = title; copy.markers.addAll(markers)
         for (s in samples) copy.add(s.p, clock + (s.t * 1000).roundToLong(), true, s.k)
         return copy
     }
@@ -92,7 +104,7 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
     fun json(): String {
         val s = summary()
         fun arr(p: FloatArray) = JSONArray(p.map { it.toDouble() })
-        return JSONObject().put("version", "2.2").put("started", started).put("mode", mode).put("model", model)
+        return JSONObject().put("version", "3.0").put("title", title).put("markers", JSONArray(markers.map { JSONObject().put("t",it.t).put("label",it.label) })).put("started", started).put("mode", mode).put("model", model)
             .put("classes", JSONArray(EmotionArt.CLASSES)).put("samples", s.n).put("duration", s.duration)
             .put("mean_probabilities", arr(s.means)).put("label_shares", arr(s.shares))
             .put("mean_confidence", s.confidence).put("switches", s.switches).put("label_switches", s.labelSwitches)
@@ -124,20 +136,20 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
         return """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EmoNexus 情绪画像</title>
             <style>:root{--bg:#f4f5fb;--card:#fff;--ink:#262b45;--muted:#7f86a0;--line:#e3e5f0;--accent:#6366d9}@media(prefers-color-scheme:dark){:root{--bg:#12131c;--card:#1c1e2b;--ink:#eceefb;--muted:#9aa0bd;--line:#2d3044;--accent:#8b8ff0}}
             body{background:var(--bg);color:var(--ink);font:16px -apple-system,system-ui,sans-serif;margin:0}main{max-width:900px;margin:auto;padding:24px}section{background:var(--card);border-radius:24px;padding:22px;margin:16px 0}p,small{color:var(--muted)}.row{display:flex;gap:12px;margin:12px 0;align-items:center}.row span{width:42px}.row b{width:62px;text-align:right}.track{flex:1;background:var(--line);height:10px;border-radius:8px;overflow:hidden}.track i{display:block;height:100%;border-radius:8px}svg{max-width:100%}text{font:14px sans-serif;fill:var(--muted)}h1{font-size:30px}.m{display:inline-block;min-width:140px;margin:6px 10px 6px 0}.m b{display:block;font-size:24px;color:var(--accent)}.legend i{display:inline-block;width:10px;height:10px;border-radius:5px;margin:0 4px 0 10px}@media print{section{break-inside:avoid}}</style>
-            <main><small>灵犀 EmoNexus · 情绪画像 v2.2</small><h1>本次情绪画像</h1><p>${esc(started)} · ${esc(model)} · ${esc(mode)}</p>
-            <section><span class='m'>有效采样<b>${s.n}</b></span><span class='m'>观察时长<b>${"%.1f".format(Locale.ROOT,s.duration)} 秒</b></span><span class='m'>平均置信度<b>${pct(s.confidence)}</b></span><span class='m'>预测稳定度<b>${s.stability?.let { pct(it) } ?: "样本不足"}</b></span><span class='m'>标签切换<b>${s.flipsPerMin?.let { String.format(Locale.ROOT,"%.1f 次/分",it) } ?: "样本不足"}</b></span></section>
+            <main><small>灵犀 EmoNexus · 情绪画像</small><h1>本次情绪画像</h1><p>${esc(started)} · ${esc(model)} · ${esc(mode)}</p>
+            <section><span class='m'>有效采样<b>${s.n}</b></span><span class='m'>观察时长<b>${"%.1f".format(Locale.ROOT,s.duration)} 秒</b></span><span class='m'>平均得分<b>${pct(s.confidence)}</b></span><span class='m'>预测稳定度<b>${s.stability?.let { pct(it) } ?: "样本不足"}</b></span><span class='m'>标签切换<b>${s.flipsPerMin?.let { String.format(Locale.ROOT,"%.1f 次/分",it) } ?: "样本不足"}</b></span></section>
             <section><h2>小结</h2><p style='color:var(--ink);line-height:1.8'>${esc(narrative())}</p></section>
-            <section><h2>八维表情画像</h2><svg width='380' height='350' viewBox='0 0 380 350'>$grid$axes<polygon points='$points' fill='#7d80e055' stroke='var(--accent)' stroke-width='2.5'/></svg>$bars<p>雷达与条形图为各类别平均预测概率。</p></section>
+            <section><h2>七维表情画像</h2><svg width='380' height='350' viewBox='0 0 380 350'>$grid$axes<polygon points='$points' fill='#7d80e055' stroke='var(--accent)' stroke-width='2.5'/></svg>$bars<p>雷达与条形图为各类别平均预测概率。</p></section>
             <section><h2>情绪时间轴</h2><svg width='100%' viewBox='0 0 960 45'>$timeline</svg><p>0 秒 → ${"%.1f".format(Locale.ROOT,s.duration)} 秒 · 每 0.5 秒采样 · 灰色为未检测到人脸</p><p class='legend'>$legend</p></section>
             </main></html>""".trimIndent()
     }
 }
 
 object EmotionArt {
-    val CLASSES = listOf("anger", "contempt", "disgust", "fear", "happiness", "sadness", "surprise", "neutral")
-    val ZH = listOf("生气", "轻蔑", "厌恶", "恐惧", "开心", "悲伤", "惊讶", "平静")
-    val EMOJI = listOf("😠", "😏", "🤢", "😨", "😊", "😢", "😮", "😐")
-    val HEX = listOf("#E5737A", "#B48B6C", "#72AD86", "#9D86C6", "#EEB44F", "#6F97CC", "#EF9A6B", "#9AA3B5")
+    val CLASSES = listOf("anger", "disgust", "fear", "happiness", "sadness", "surprise", "neutral")
+    val ZH = listOf("生气", "厌恶", "恐惧", "开心", "悲伤", "惊讶", "平静")
+    val EMOJI = listOf("😠", "🤢", "😨", "😊", "😢", "😮", "😐")
+    val HEX = listOf("#E5737A", "#72AD86", "#9D86C6", "#EEB44F", "#6F97CC", "#EF9A6B", "#9AA3B5")
     val COLORS = HEX.map { Color.parseColor(it) }
     val N = CLASSES.size
     val NEUTRAL = CLASSES.indexOf("neutral")
@@ -145,13 +157,7 @@ object EmotionArt {
     private val muted = Color.rgb(127,134,160)
     private val accent = Color.rgb(99,102,217)
 
-    fun friendly(index: Int, confidence: Float): String = when {
-        index < 0 -> "未检测到人脸"
-        index == NEUTRAL -> "平静"
-        confidence < .6f -> "有点" + ZH[index]
-        confidence >= .85f -> "很" + ZH[index]
-        else -> ZH[index]
-    }
+    fun friendly(index: Int, confidence: Float): String = ZH.getOrElse(index) { "—" }
 
     fun text(c: Canvas, value: String, x: Float, y: Float, size: Float = 24f, color: Int = ink, bold: Boolean = false) {
         c.drawText(value,x,y,Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color=color; textSize=size; typeface=Typeface.create("sans-serif",if(bold)Typeface.BOLD else Typeface.NORMAL) })
@@ -207,7 +213,7 @@ object EmotionArt {
         text(c,"灵犀 EmoNexus · 情绪画像",48f,78f,40f,ink,true);text(c,log.started+" · "+log.model,48f,120f,22f,muted)
         if(frame!=null){val scale=min(984f/frame.width,420f/frame.height);val w=frame.width*scale;val h=frame.height*scale
             c.drawBitmap(frame,null,RectF((1080-w)/2,150f,(1080+w)/2,150f+h),Paint(Paint.FILTER_BITMAP_FLAG))}
-        val s=log.summary();text(c,"八维情绪画像",48f,628f,30f,ink,true)
+        val s=log.summary();text(c,"七维情绪画像",48f,628f,30f,ink,true)
         radar(c,RectF(20f,650f,560f,1110f),s.means)
         val paint=Paint(Paint.ANTI_ALIAS_FLAG)
         for(i in 0 until N){val y=690f+i*52f;text(c,ZH[i],580f,y,23f);text(c,String.format(Locale.ROOT,"%.1f%%",s.means[i]*100),930f,y,23f)

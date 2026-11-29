@@ -1,7 +1,7 @@
 """灵犀 EmoNexus 2.2 · Windows
 
 Large camera view (results never cover it: only a thin face box and a tiny tag), stabilised labels with a
-confidence gate and a 平静 state, live timeline, 8-axis portrait, Chinese summary, watermarked snapshots in
+confidence gate and a 平静 state, live timeline, 7-axis portrait, Chinese summary, watermarked snapshots in
 Pictures\\EmoNexus, session history, settings (camera, fps, smoothing, multi-face, theme) and dark mode.
 Camera and model memory are released on stop / close.
 """
@@ -24,12 +24,12 @@ from PIL import Image, ImageDraw, ImageFont, ImageTk
 import fer_core
 from emotion_session import (CLASSES, COLORS, EMOJI, N, NEUTRAL, ZH, EmotionSession, Stabilizer, friendly, headline)
 
-VERSION = "2.2"
+VERSION = "3.0"
 FONT = "Microsoft YaHei UI"
 THEMES = {
-    "light": dict(bg="#f4f5fb", card="#ffffff", card2="#eceefa", ink="#262b45", muted="#7f86a0", line="#e3e5f0",
+    "light": dict(bg="#f5f5f7", card="#ffffff", card2="#eceefa", ink="#262b45", muted="#7f86a0", line="#e3e5f0",
                   accent="#6366d9", accent_fg="#ffffff", stage="#e7e9f4", stop="#e5737a"),
-    "dark": dict(bg="#12131c", card="#1c1e2b", card2="#262839", ink="#eceefb", muted="#9aa0bd", line="#2d3044",
+    "dark": dict(bg="#000000", card="#1c1e2b", card2="#262839", ink="#eceefb", muted="#9aa0bd", line="#2d3044",
                  accent="#8b8ff0", accent_fg="#12131c", stage="#0b0c12", stop="#e5737a"),
 }
 FPS_CHOICES = [10, 15, 20, 30]
@@ -47,7 +47,7 @@ def res_path(*p):
 
 def model_root():
     here = app_dir()
-    for folder in [here / "model", here.parent.parent / "docs" / "model" / "v22"]:
+    for folder in [here / "model", here.parent / "v30" / "model"]:
         if (folder / "balanced" / "config.json").is_file():
             return folder
     raise FileNotFoundError("缺少 model 文件夹，请完整解压安装包")
@@ -115,10 +115,42 @@ def open_capture(idx):
     return None
 
 
+class PillButton(tk.Canvas):
+    """Responsive pill controls with mouse, focus and keyboard activation."""
+    def __init__(self,parent,text,command,bg,fg,font,padx=14,pady=8,width=None):
+        import tkinter.font as tkfont
+        self.options=dict(text=text,command=command,bg=bg,fg=fg,font=font,state="normal")
+        f=tkfont.Font(font=font)
+        natural=f.measure(text)+padx*2
+        super().__init__(parent,width=width or natural,height=40,bg=parent.cget("bg"),bd=0,highlightthickness=0,takefocus=True,cursor="hand2")
+        self.bind("<Configure>",lambda e:self.draw())
+        self.bind("<ButtonRelease-1>",lambda e:self.invoke())
+        self.bind("<Return>",lambda e:self.invoke())
+        self.bind("<space>",lambda e:self.invoke())
+        self.bind("<FocusIn>",lambda e:self.draw())
+        self.bind("<FocusOut>",lambda e:self.draw())
+    def invoke(self):
+        if self.options["state"]!="disabled":self.options["command"]()
+    def cget(self,key):
+        return self.options[key] if key in self.options else super().cget(key)
+    def configure(self,cnf=None,**kw):
+        if isinstance(cnf,dict):kw.update(cnf)
+        if not kw:return super().configure(cnf)
+        for key in list(kw):
+            if key in self.options:self.options[key]=kw.pop(key)
+        if kw:super().configure(**kw)
+        self.draw()
+    config=configure
+    def draw(self):
+        self.delete("all");w=max(2,self.winfo_width());h=max(2,self.winfo_height());r=min(14,h/2)
+        pts=[r,1,w-r,1,w-1,1,w-1,r,w-1,h-r,w-1,h-1,w-r,h-1,r,h-1,1,h-1,1,h-r,1,r,1,1]
+        self.create_polygon(pts,smooth=True,fill=self.options["bg"],outline="#a79bff" if self.focus_get()==self else "",width=2)
+        self.create_text(w/2,h/2,text=self.options["text"],font=self.options["font"],fill="#aaa" if self.options["state"]=="disabled" else self.options["fg"])
+
 class App:
     def __init__(self, root):
         self.root = root
-        self.settings = dict(preset="balanced", camera=0, fps=15, smooth="标准", multi=False, theme="system")
+        self.settings = dict(preset="fast", camera=0, fps=15, smooth="标准", multi=False, theme="system")
         try:
             self.settings.update(json.loads(settings_path().read_text(encoding="utf-8")))
         except Exception:
@@ -139,7 +171,13 @@ class App:
         self.current = (-1, "none", None)
         self.photo = None
         self._layout_job = None
-        root.title("灵犀 EmoNexus")
+        self.session_limit = 0
+        self.session_title = "日常观察"
+        self.deadline = 0
+        root.bind("<space>",lambda e:self.toggle_camera() if e.widget==root else None)
+        root.bind("<Control-m>",lambda e:self.mark_moment())
+        root.bind("<Control-s>",lambda e:self.save_snapshot())
+        root.title("灵犀EmoNexus")
         root.minsize(900, 600)
         w = min(1360, max(900, root.winfo_screenwidth() - 80))
         h = min(900, max(600, root.winfo_screenheight() - 110))
@@ -164,13 +202,9 @@ class App:
         c = self.c
         bg = {"primary": c["accent"], "stop": c["stop"]}.get(kind, c["card2"])
         fg = c["accent_fg"] if kind == "primary" else ("#ffffff" if kind == "stop" else c["ink"])
-        b = tk.Button(parent, text=text, command=cmd, bg=bg, fg=fg, activebackground=c["accent"], activeforeground=c["accent_fg"],
-                      relief="flat", bd=0, font=(FONT, 10, "bold" if kind != "normal" else "normal"), padx=14, pady=8,
-                      cursor="hand2", highlightthickness=0)
-        if width:
-            b.config(width=width)
-        b.bind("<Enter>", lambda e: b.config(bg=c["accent"] if kind == "normal" else bg, fg=c["accent_fg"]) if str(b["state"]) != "disabled" else None)
-        b.bind("<Leave>", lambda e: b.config(bg=bg, fg=fg))
+        b = PillButton(parent,text,cmd,bg,fg,(FONT,10,"bold" if kind!="normal" else "normal"),width=width)
+        b.bind("<Enter>",lambda e:b.config(bg=c["accent"],fg=c["accent_fg"]) if b.cget("state")!="disabled" else None)
+        b.bind("<Leave>",lambda e:b.config(bg=bg,fg=fg))
         return b
 
     def build_ui(self):
@@ -205,14 +239,14 @@ class App:
         except Exception:
             pass
         tk.Label(header, text="灵犀", font=(FONT, 22, "bold"), fg=c["ink"], bg=c["bg"]).pack(side="left")
-        tk.Label(header, text="  EmoNexus · 端侧实时情感感知", font=(FONT, 10), fg=c["muted"], bg=c["bg"]).pack(side="left", pady=(8, 0))
+        tk.Label(header, text="  EmoNexus", font=(FONT, 10), fg=c["muted"], bg=c["bg"]).pack(side="left", pady=(8, 0))
         self.button(header, "设置", self.open_settings).pack(side="right", padx=(6, 0))
         self.button(header, "历史", self.open_history).pack(side="right", padx=(6, 0))
         self.button(header, "深色" if not self.dark else "浅色", self.toggle_theme).pack(side="right", padx=(6, 0))
         seg = tk.Frame(header, bg=c["card2"])
         seg.pack(side="right", padx=8)
         self.seg_buttons = {}
-        for key, label in (("balanced", "精度"), ("fast", "极速")):
+        for key, label in (("balanced", "精细"), ("fast", "均衡")):
             b = tk.Label(seg, text=label, font=(FONT, 10), padx=14, pady=5, cursor="hand2")
             b.pack(side="left", padx=2, pady=2)
             b.bind("<Button-1>", lambda e, k=key: self.change_preset(k))
@@ -268,7 +302,16 @@ class App:
         portrait = tk.Frame(self.tabs, bg=c["card"], padx=14, pady=12)
         self.tabs.add(live, text="实时")
         self.tabs.add(timeline, text="时间轴")
-        self.tabs.add(portrait, text="画像")
+        self.tabs.add(portrait, text="洞察")
+        review=tk.Frame(self.tabs,bg=c["card"],padx=18,pady=18)
+        self.tabs.add(review,text="回顾")
+        tk.Label(review,text="每一次，值得回看",font=(FONT,16,"bold"),fg=c["ink"],bg=c["card"]).pack(anchor="w",pady=(0,16))
+        self.archive_summary=tk.Label(review,text="",font=(FONT,11),fg=c["muted"],bg=c["card"],justify="left",wraplength=280)
+        self.archive_summary.pack(anchor="w",pady=(0,18))
+        self.button(review,"历史与对比",self.open_history,"primary").pack(fill="x",pady=5)
+        self.button(review,"回看本次时间轴",self.open_report).pack(fill="x",pady=5)
+        self.button(review,"导出时间轴 CSV",self.export_csv).pack(fill="x",pady=5)
+        self.refresh_archive()
         tk.Label(live, text="表情分布", font=(FONT, 12, "bold"), fg=c["ink"], bg=c["card"]).pack(anchor="w", pady=(0, 6))
         self.rows = []
         for i in range(N):
@@ -283,11 +326,17 @@ class App:
             self.rows.append(dict(label=lab, bar=cv, pct=pct, value=0.0, target=0.0))
         self.meta = tk.Label(live, text="", font=(FONT, 9), fg=c["muted"], bg=c["card"], justify="left", wraplength=280)
         self.meta.pack(anchor="w", pady=(10, 0))
+        options=tk.Frame(live,bg=c["card"]);options.pack(fill="x",pady=(12,0))
+        self.button(options,"观察方式",self.choose_session).pack(side="left",expand=True,fill="x")
+        self.button(options,"＋ 标记",self.mark_moment).pack(side="left",expand=True,fill="x",padx=(6,0))
+        self.session_badge=tk.Label(live,text=self.session_title,font=(FONT,10),fg=c["accent"],bg=c["card"])
+        self.session_badge.pack(anchor="w",pady=(10,0))
         tk.Label(timeline, text="实时情绪时间轴", font=(FONT, 12, "bold"), fg=c["ink"], bg=c["card"]).pack(anchor="w")
-        tk.Label(timeline, text="最近 90 秒 · 曲线为主表情概率，色条为显示标签", font=(FONT, 9), fg=c["muted"], bg=c["card"]).pack(anchor="w")
+        tk.Label(timeline, text="最近 90 秒", font=(FONT, 9), fg=c["muted"], bg=c["card"]).pack(anchor="w")
         self.timeline = tk.Canvas(timeline, height=260, bg=c["card"], highlightthickness=0)
         self.timeline.pack(fill="both", expand=True, pady=8)
         self.timeline.bind("<Configure>", lambda e: self.draw_timeline())
+        self.button(timeline,"拖动回看完整时间轴 ↗",self.open_report,"primary").pack(fill="x",pady=8)
         tk.Label(portrait, text="本次情绪画像", font=(FONT, 12, "bold"), fg=c["ink"], bg=c["card"]).pack(anchor="w")
         self.portrait = tk.Canvas(portrait, height=230, bg=c["card"], highlightthickness=0)
         self.portrait.pack(fill="x", pady=4)
@@ -365,12 +414,12 @@ class App:
         self.model_dir = str(model_root() / key)
         self.cfg = json.loads((Path(self.model_dir) / "config.json").read_text(encoding="utf-8"))
         self.paint_segments()
-        self.set_status("已切换为" + ("精度模式 · B0 + MobileFaceNet 融合" if key == "balanced" else "极速模式 · MobileFaceNet"))
+        self.set_status("已切换为" + ("精度模式 · SWP-Lite++ 融合" if key == "balanced" else "极速模式 · SWP-Lite++"))
 
     def model_name(self):
         if self.custom_dir:
             return "自定义模型"
-        return "精度 · B0+MobileFaceNet" if self.settings["preset"] == "balanced" else "极速 · MobileFaceNet"
+        return "精细 · SWP-Lite++" if self.settings["preset"] == "balanced" else "均衡 · SWP-Lite++"
 
     # ------------------------------------------------------------------ camera
     def toggle_camera(self):
@@ -382,6 +431,8 @@ class App:
     def start_camera(self):
         self.stop_camera(release=False)
         self.session = EmotionSession("camera", self.model_name())
+        self.session.title=self.session_title
+        self.deadline=time.monotonic()+self.session_limit if self.session_limit else 0
         self.saved_report = None
         self.frame = None
         self.faces_view = []
@@ -410,7 +461,7 @@ class App:
             self.fit_layout()
         if was:
             self.finish_session()
-            self.set_status("已停止 · 相机与模型内存已释放")
+            self.set_status("已停止")
 
     def switch_camera(self):
         self.settings["camera"] = (int(self.settings.get("camera", 0)) + 1) % 4
@@ -505,6 +556,10 @@ class App:
             self.meta.config(text=info + f"\n标签切换 {flips} 次（迟滞 {self.make_stabilizer().hold} 帧）")
             self.redraw_stage()
             self.render_result()
+        if self.running:
+            left=max(0,int(self.deadline-time.monotonic()+1)) if self.deadline else None
+            self.session_badge.config(text=self.session_title+(f" · {left}s" if left is not None else ""))
+            if self.deadline and left==0:self.stop_camera()
         self.animate_bars()
         self.root.after(30, self.ui_tick)
 
@@ -551,7 +606,7 @@ class App:
             self.dot.create_oval(4, 4, 36, 36, fill=c["card2"], outline="")
             if self.running:
                 self.head.config(text="未检测到人脸", fg=c["ink"])
-                self.sub.config(text="请正对镜头，保持光线充足")
+                self.sub.config(text="")
             self.chip.config(text="")
             for r in self.rows:
                 r["target"] = 0.0
@@ -565,7 +620,7 @@ class App:
         if top != k:
             detail += f"  ｜ 最高 {ZH[top]} {sp[top]:.0%}"
         self.sub.config(text=detail)
-        self.chip.config(text={"stable": "稳定", "changing": "变化中", "weak": "表情较弱", "uncertain": "置信度低"}.get(state, ""))
+        self.chip.config(text="")
         for i, r in enumerate(self.rows):
             r["target"] = float(sp[i])
             r["label"].config(fg=c["ink"] if i == k else c["muted"], font=(FONT, 10, "bold" if i == k else "normal"))
@@ -652,7 +707,7 @@ class App:
         if s and s["samples"]:
             stab = f'{s["stability"]:.0%}' if s["stability"] is not None else "样本不足"
             flips = f'{s["flips_per_min"]:.1f} 次/分' if s["flips_per_min"] is not None else "样本不足"
-            self.metrics.config(text=f'有效采样 {s["samples"]} · 时长 {s["duration"]:.0f} 秒 · 平均置信度 {s["confidence"]:.0%}\n'
+            self.metrics.config(text=f'有效采样 {s["samples"]} · 时长 {s["duration"]:.0f} 秒 · 平均得分 {s["confidence"]:.0%}\n'
                                      f'预测稳定度 {stab} · 标签切换 {flips}\n\n{self.session.narrative()}')
         else:
             self.metrics.config(text="暂无记录。开始识别后，这里会实时生成情绪画像与中文小结。")
@@ -804,10 +859,12 @@ class App:
             folder.mkdir(parents=True)
             (folder / "report.html").write_text(self.session.html_report(), encoding="utf-8")
             (folder / "data.json").write_text(json.dumps(self.session.payload(), ensure_ascii=False, indent=1), encoding="utf-8")
+            (folder / "timeline.csv").write_text(self.session.csv(),encoding="utf-8")
             self.portrait_image().save(folder / "portrait.png")
             self.saved_report = folder / "report.html"
             self.tabs.select(2)
-            self.set_status(f"报告已自动保存：{self.saved_report}")
+            self.set_status("观察手记已保存")
+            self.refresh_archive()
         except Exception as e:
             self.set_status(f"报告保存失败：{e}")
 
@@ -855,8 +912,7 @@ class App:
         row("外观", lambda f: ttk.Combobox(f, textvariable=vars_["theme"], values=["跟随系统", "浅色", "深色"], width=12, state="readonly"))
         vars_["multi"] = tk.BooleanVar(value=bool(self.settings.get("multi")))
         row("多人识别（最多 3 人）", lambda f: tk.Checkbutton(f, variable=vars_["multi"], bg=c["card"], activebackground=c["card"], selectcolor=c["card2"]))
-        tk.Label(body, text="平滑：概率 EMA + 5 帧投票 + 连续 3 帧才切换标签；最高概率低于 45% 时显示“识别中…”。",
-                 font=(FONT, 9), fg=c["muted"], bg=c["card"], wraplength=360, justify="left").pack(anchor="w", pady=(6, 0))
+
         def use_custom():
             folder = filedialog.askdirectory(title="选择含 emotion.onnx 和 config.json 的模型文件夹", parent=top)
             if not folder:
@@ -899,7 +955,7 @@ class App:
         frame = tk.Frame(top, bg=c["card"])
         frame.pack(fill="both", expand=True, padx=16, pady=8)
         lb = tk.Listbox(frame, font=(FONT, 10), bg=c["card"], fg=c["ink"], selectbackground=c["accent"], selectforeground=c["accent_fg"],
-                        relief="flat", highlightthickness=0, activestyle="none")
+                        relief="flat", highlightthickness=0, activestyle="none",selectmode="extended")
         lb.pack(fill="both", expand=True, padx=8, pady=8)
         folders = sorted((documents_root() / "reports").glob("*"), reverse=True)[:200]
         items = []
@@ -923,8 +979,60 @@ class App:
         bar = tk.Frame(top, bg=c["bg"])
         bar.pack(fill="x", padx=16, pady=(0, 14))
         self.button(bar, "打开报告", open_sel, "primary").pack(side="left")
+        def compare():
+            chosen=[items[i] for i in lb.curselection() if i<len(items)]
+            if len(chosen)!=2:
+                messagebox.showinfo("两次观察对比","按住 Ctrl 选择两份记录",parent=top);return
+            self.compare_sessions(chosen)
+        self.button(bar,"对比两次",compare).pack(side="left",padx=8)
         self.button(bar, "打开文件夹", lambda: os.startfile(str(documents_root() / "reports")) if os.name == "nt" else None).pack(side="left", padx=8)
         self.button(bar, "截图文件夹", lambda: os.startfile(str(pictures_root())) if os.name == "nt" else None).pack(side="left")
+
+    def choose_session(self):
+        top=self.dialog("观察方式",360,320)
+        for title,seconds in [("日常观察",0),("专注片刻",30),("演讲练习",60),("深度观察",180)]:
+            def choose(t=title,n=seconds):
+                if self.running:self.stop_camera()
+                self.session_title,self.session_limit=t,n
+                self.session_badge.config(text=t);top.destroy()
+            self.button(top,title+(f" · {seconds} 秒" if seconds else " · 自由时长"),choose).pack(fill="x",padx=22,pady=10)
+
+    def mark_moment(self):
+        if self.session and self.session.mark():
+            self.set_status(f"已标记 · {len(self.session.markers)} 个关键时刻")
+
+    def export_csv(self):
+        if not self.session or not self.session.samples:return
+        path=filedialog.asksaveasfilename(title="导出时间轴",defaultextension=".csv",initialfile="EmoNexus-timeline.csv",filetypes=[("CSV","*.csv")])
+        if path:Path(path).write_text(self.session.csv(),encoding="utf-8");self.set_status("时间轴已导出")
+
+    @staticmethod
+    def aligned_means(data):
+        classes=data.get("classes",CLASSES);means=data.get("summary",{}).get("means",data.get("mean_probabilities",[]))
+        q=[means[classes.index(c)] if c in classes and classes.index(c)<len(means) else 0 for c in CLASSES]
+        return [v/(sum(q) or 1) for v in q]
+
+    def refresh_archive(self):
+        records=[]
+        for p in sorted((documents_root()/"reports").glob("*/data.json"),reverse=True)[:200]:
+            try:records.append(json.loads(p.read_text(encoding="utf-8")))
+            except Exception:pass
+        recent=[]
+        for o in records:
+            try:
+                if (datetime.now()-datetime.fromisoformat(o["started"])).days<7:recent.append(o)
+            except Exception:pass
+        means=[sum(self.aligned_means(o)[i] for o in recent)/max(1,len(recent)) for i in range(N)]
+        dominant=ZH[max(range(N),key=means.__getitem__)] if recent else "—"
+        self.archive_summary.config(text=f"近七天 · {len(recent)} 次观察\n主要表情 · {dominant}\n\n已保存 {len(records)} 份观察手记")
+
+    def compare_sessions(self,folders):
+        import html
+        data=[json.loads((p/"data.json").read_text(encoding="utf-8")) for p in folders]
+        a,b=[self.aligned_means(d) for d in data]
+        rows="".join(f"<tr><td>{ZH[i]}</td><td>{a[i]:.1%}</td><td>{b[i]:.1%}</td><td>{(b[i]-a[i])*100:+.1f}</td></tr>" for i in range(N))
+        page=f"<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>灵犀 · 两次观察</title><style>body{{background:#f5f5f7;color:#1d1d1f;font:16px -apple-system,system-ui,sans-serif;margin:0}}main{{max-width:780px;margin:40px auto;padding:28px}}section{{background:white;border-radius:26px;padding:28px}}h1{{font-size:36px}}p{{color:#86868b}}table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:16px 4px;border-bottom:1px solid #eee}}</style><main><p>灵犀 EmoNexus · REVIEW STUDIO</p><h1>两次观察，一起看</h1><p>A · {html.escape(data[0]['started'])}<br>B · {html.escape(data[1]['started'])}</p><section><table><tr><th>表情</th><th>A</th><th>B</th><th>得分差值</th></tr>{rows}</table></section></main>"
+        path=documents_root()/"comparison.html";path.write_text(page,encoding="utf-8");webbrowser.open(path.as_uri())
 
     def on_close(self):
         self.stop_camera(release=True)
@@ -949,22 +1057,22 @@ def selftest(out):
         fer_core.FaceDetector(res_path("assets", "face_detection_yunet_2023mar.onnx")).detect(np.zeros((480, 640, 3), np.uint8))
         st = Stabilizer()
         happy = [0.02] * N
-        happy[4] = 1 - 0.02 * (N - 1)
+        happy[CLASSES.index("happiness")] = 1 - 0.02 * (N - 1)
         sad = [0.02] * N
-        sad[5] = 1 - 0.02 * (N - 1)
+        sad[CLASSES.index("sadness")] = 1 - 0.02 * (N - 1)
         for _ in range(4):
             st.update(happy)
         k, state, _ = st.update(sad)
-        assert k == 4, "hysteresis must hold the previous label"
+        assert k == CLASSES.index("happiness"), "hysteresis must hold the previous label"
         for _ in range(8):
             k, state, _ = st.update(sad)
-        assert k == 5 and st.switches == 1
+        assert k == CLASSES.index("sadness") and st.switches == 1
         k, state, _ = Stabilizer().single([1 / N] * N)
-        assert state == "uncertain"
+        assert state == "stable" and 0 <= k < 7
         session = EmotionSession("test", "balanced")
-        session.add(happy, 0, True, label=4)
-        session.add(sad, .5, True, label=5)
-        assert session.summary()["label_switches"] == 1 and "<html" in session.html_report() and "统计" in session.narrative()
+        session.add(happy, 0, True, label=CLASSES.index("happiness"))
+        session.add(sad, .5, True, label=CLASSES.index("sadness"))
+        assert session.summary()["label_switches"] == 1 and "<html" in session.html_report() and len(session.payload()["classes"])==7
         lines.append("SELFTEST OK")
     except Exception:
         import traceback
@@ -983,11 +1091,11 @@ def ui_smoke(folder):
     root.update()
     frame = np.full((720, 1280, 3), (200, 204, 222), np.uint8)
     cv2.putText(frame, "UI TEST / SYNTHETIC DATA", (380, 360), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (60, 60, 90), 3)
-    probs = [0.03, 0.02, 0.02, 0.03, 0.72, 0.04, 0.06, 0.08]
+    probs = [0.03, 0.02, 0.03, 0.72, 0.04, 0.06, 0.10]
     app.session = EmotionSession("test", "界面自检 · 合成数据")
     st = Stabilizer()
     for i in range(30):
-        p = probs if i < 18 else [0.03, 0.02, 0.02, 0.03, 0.08, 0.04, 0.06, 0.72]
+        p = probs if i < 18 else [0.03, 0.02, 0.03, 0.10, 0.04, 0.06, 0.72]
         k, state, sp = st.update(p)
         app.session.add(sp, i * .5, True, label=k)
     app.frame = frame

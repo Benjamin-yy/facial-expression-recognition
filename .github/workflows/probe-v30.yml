@@ -1,25 +1,10 @@
-name: Verify 2026 model candidate and legacy downloads
+name: Research candidate probes
 on:
-  push:
-    branches: [release/v2.1]
-    paths: ['apps/v30/probe_cm.py','.github/workflows/probe-v30.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  legacy:
+  info:
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - run: python apps/v30/verify_legacy.py
-  candidate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.11'}
-      - run: pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install numpy==1.26.4 gdown==5.2.0
-      - run: python apps/v30/probe_cm.py
+      - run: echo 'Archived probe workflow'

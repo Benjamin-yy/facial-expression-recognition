@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.benjaminyy.fer.v21"
         minSdk = 24
         targetSdk = 34
-        versionCode = 21000 + (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "2.1"
+        versionCode = 30000 + (System.getenv("VERSION_CODE") ?: "1").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "3.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
@@ -62,4 +62,3 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     maxHeapSize = "1536m"
     testLogging.showStandardStreams = true
 }
-

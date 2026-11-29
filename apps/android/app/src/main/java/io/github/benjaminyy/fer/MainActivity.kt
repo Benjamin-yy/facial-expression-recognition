@@ -116,9 +116,24 @@ class MainActivity : AppCompatActivity() {
     private val rows = mutableListOf<Row>()
     private lateinit var cfg: ModelConfig
     private lateinit var emoColors: IntArray    // 只读，后台线程画人脸框时也用
+    private var activePage = 0
+    private var sessionLimit = 0
+    private var sessionTitle = "日常观察"
+    private var deadline = 0L
+    private val timerHandler = Handler(Looper.getMainLooper())
+    private val timerTick = object: Runnable {
+        override fun run() {
+            if (!cameraWanted) return
+            val left = ((deadline-SystemClock.elapsedRealtime()+999)/1000).coerceAtLeast(0)
+            findViewById<TextView>(R.id.sessionModeBtn).text = if(deadline>0) "${sessionTitle} · ${left}s" else sessionTitle+" ▾"
+            if(deadline>0 && left==0L) { stopCamera(); selectPage(1); return }
+            timerHandler.postDelayed(this,1000)
+        }
+    }
+    private val studio by lazy { ReviewStudio(this) { shareReport(it) } }
     private var lastTop = -1
     private var modelInfo = ""
-    @Volatile private var selectedPreset = "balanced"
+    @Volatile private var selectedPreset = "fast"
     @Volatile private var generation = 0
     private var sessionLog: SessionLog? = null
     private var reportFolder: File? = null
@@ -189,7 +204,7 @@ class MainActivity : AppCompatActivity() {
         pickBtn = findViewById(R.id.pickBtn)
 
         findViewById<View>(R.id.previewCard).clipToOutline = true   // 取景画面裁成圆角
-        selectedPreset = prefs.getString("preset", "balanced") ?: "balanced"
+        selectedPreset = prefs.getString("preset", "fast") ?: "fast"
         maxFps = prefs.getInt("fps", 15); smoothIndex = prefs.getInt("smooth", 1).coerceIn(0, 2)
         multiFace = prefs.getBoolean("multi", false); accel = prefs.getString("accel", "xnnpack") ?: "xnnpack"
         cfg = ModelConfig.load(this, selectedPreset)
@@ -220,7 +235,18 @@ class MainActivity : AppCompatActivity() {
         }
         tappable(findViewById(R.id.aboutBtn)) { showAbout() }
         tappable(findViewById(R.id.settingsBtn)) { showSettings() }
-        tappable(findViewById(R.id.historyBtn)) { showHistory() }
+        tappable(findViewById(R.id.historyBtn)) { studio.archive() }
+        tappable(findViewById(R.id.navLive)) { selectPage(0) }
+        tappable(findViewById(R.id.navInsights)) { selectPage(1) }
+        tappable(findViewById(R.id.navReview)) { studio.archive() }
+        tappable(findViewById(R.id.sessionModeBtn)) { chooseSession() }
+        tappable(findViewById(R.id.markBtn)) {
+            val log=sessionLog
+            if(log?.mark()==true) { status.text="已标记 · ${log.markers.size}";refreshPortrait() }
+            else status.text="暂无记录"
+        }
+        tappable(findViewById(R.id.reviewBtn)) { sessionLog?.let { studio.review(it.snapshot()) } }
+        selectPage(0)
         tappable(findViewById(R.id.modelBtn)) { chooseModel() }
         tappable(findViewById(R.id.screenshotBtn)) { saveScreenshot() }
         tappable(findViewById(R.id.reportBtn)) { openReport() }
@@ -313,7 +339,7 @@ class MainActivity : AppCompatActivity() {
         val labelColor = ContextCompat.getColor(this, R.color.label)
         if (r == null || probs == null || r.index < 0) {
             topLabel.text = "未检测到人脸"
-            topSub.text = "请正对镜头，保持光线充足"
+            topSub.text = ""
             topEmoji.text = "🙂"
             lastTop = -1
             topConf.text = ""
@@ -337,9 +363,9 @@ class MainActivity : AppCompatActivity() {
         topLabel.text = Stabilizer.headline(r)
         var top = 0
         for (i in probs.indices) if (probs[i] > probs[top]) top = i
-        topSub.text = cfg.classesZh[k] + " · " + cfg.classes[k] + if (top != k) "  ｜ 最高 " + cfg.classesZh[top] + " " + (probs[top] * 100).roundToInt() + "%" else ""
+        topSub.text = cfg.classes[k]
         topConf.text = "${(probs[k] * 100).roundToInt()}%"
-        val chip = when (r.state) { Stabilizer.State.CHANGING -> "变化中"; Stabilizer.State.WEAK -> "表情较弱"; Stabilizer.State.UNCERTAIN -> "置信度低"; else -> "" }
+        val chip = ""
         stateChip.text = chip; stateChip.visibility = if (chip.isEmpty()) View.GONE else View.VISIBLE
     }
 
@@ -383,9 +409,9 @@ class MainActivity : AppCompatActivity() {
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             setGravity(Gravity.BOTTOM)
         }
-        val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { null }
+
         d.findViewById<TextView>(R.id.aboutVersion)?.text = "EmoNexus " + (ver ?: "2.2") + " · 端侧实时情感感知"
-        d.findViewById<TextView>(R.id.aboutModel)?.text = presetName() + "\n" + cfg.classesZh.joinToString(" · ") +
+        d.findViewById<TextView>(R.id.aboutModel)?.text = "SWP-Lite++ · ICCE 2026\n" + cfg.classesZh.joinToString(" · ") +
             "\n\n模型：v2.0 EfficientNet-B0（HSEmotion 骨干）+ EmotiEffLib MobileFaceNet（Apache-2.0）\n画面只在本机处理，不上传"
         d.findViewById<View>(R.id.aboutDone)?.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -487,6 +513,7 @@ class MainActivity : AppCompatActivity() {
     /** 停止摄像头：解绑相机并释放模型 */
     private fun stopCamera() {
         generation++
+        timerHandler.removeCallbacks(timerTick)
         finishSession()
         val wasOn = cameraWanted
         cameraWanted = false
@@ -591,7 +618,7 @@ class MainActivity : AppCompatActivity() {
                 val overlay = faces.mapIndexed { i, f -> FaceOverlay.Face(RectF(f.boundingBox), tagFor(results[i]),
                     if (results[i].state == Stabilizer.State.UNCERTAIN) Color.WHITE else emoColors[results[i].index]) }
                 runOnUiThread {
-                    if (token != generation) return@runOnUiThread
+                    if (token != generation) { bmp.recycle();return@runOnUiThread }
                     latestFrame = bmp
                     view.setImageBitmap(bmp)
                     faceOverlay.visibility = View.VISIBLE
@@ -635,11 +662,11 @@ class MainActivity : AppCompatActivity() {
 
 
     // ---------------- Sessions, exports and model selection ----------------
-    private fun presetName() = if (selectedPreset == "fast") "极速 · MobileFaceNet" else "精度 · B0+MobileFaceNet"
-    private fun updateModelButton() { findViewById<TextView>(R.id.modelBtn).text = if (selectedPreset == "fast") "极速 ▾" else "精度 ▾" }
+    private fun presetName() = if (selectedPreset == "fast") "均衡 · SWP-Lite++" else "精细 · SWP-Lite++"
+    private fun updateModelButton() { findViewById<TextView>(R.id.modelBtn).text = if (selectedPreset == "fast") "均衡 ▾" else "精细 ▾" }
     private fun chooseModel() {
         AlertDialog.Builder(this).setTitle("识别模式")
-            .setSingleChoiceItems(arrayOf("精度 · B0 + MobileFaceNet 融合（推荐）", "极速 · MobileFaceNet（更省电）"), if (selectedPreset == "fast") 1 else 0) { dialog, which ->
+            .setSingleChoiceItems(arrayOf("精细 · 双视角", "均衡 · 单视角"), if (selectedPreset == "fast") 1 else 0) { dialog, which ->
                 stopCamera()
                 releaseModels()
                 selectedPreset = if (which == 1) "fast" else "balanced"
@@ -654,7 +681,10 @@ class MainActivity : AppCompatActivity() {
     }
     private fun beginSession(mode: String) {
         generation++
-        sessionLog = SessionLog(mode, presetName(), SystemClock.elapsedRealtime())
+        sessionLog = SessionLog(mode, presetName(), SystemClock.elapsedRealtime()).apply { title=sessionTitle }
+        timerHandler.removeCallbacks(timerTick)
+        deadline=if(mode=="camera" && sessionLimit>0) SystemClock.elapsedRealtime()+sessionLimit*1000L else 0L
+        if(mode=="camera")timerHandler.postDelayed(timerTick,1000)
         reportFolder = null; reportReady = false; pendingOpenReport = false
         view.setImageDrawable(null)
         latestFrame?.takeIf { !it.isRecycled }?.recycle()
@@ -665,11 +695,11 @@ class MainActivity : AppCompatActivity() {
     private fun refreshPortrait() {
         timelineView.log = sessionLog; portraitView.log = sessionLog
         val s = sessionLog?.summary()
-        portraitStats.text = if (s == null || s.n == 0) "暂无记录。开始识别后，这里会实时生成八维画像与中文小结。"
-            else "有效采样 " + s.n + " 次  ·  观察 " + "%.1f".format(Locale.ROOT,s.duration) + " 秒\n平均置信度 " +
+        portraitStats.text = if (s == null || s.n == 0) "暂无记录"
+            else "有效采样 " + s.n + " 次  ·  观察 " + "%.1f".format(Locale.ROOT,s.duration) + " 秒\n平均得分 " +
                 "%.0f%%".format(Locale.ROOT,s.confidence*100) + "  ·  预测稳定度 " +
-                (s.stability?.let { "%.0f%%".format(Locale.ROOT,it*100) } ?: "样本不足") + "  ·  标签切换 " +
-                (s.flipsPerMin?.let { "%.1f 次/分".format(Locale.ROOT,it) } ?: "样本不足") + "\n\n" + sessionLog!!.narrative()
+                (s.stability?.let { "%.0f%%".format(Locale.ROOT,it*100) } ?: "—") + "  ·  标签切换 " +
+                (s.flipsPerMin?.let { "%.1f 次/分".format(Locale.ROOT,it) } ?: "—") + "\n\n" + sessionLog!!.narrative()
     }
     private fun finishSession() {
         val original = sessionLog ?: return
@@ -682,7 +712,8 @@ class MainActivity : AppCompatActivity() {
         reportWorker.execute {
             try {
                 dir.mkdirs()
-                File(dir,"report.html").writeText(log.html(), Charsets.UTF_8)
+                File(dir,"report.html").writeText(studio.report(log.json()), Charsets.UTF_8)
+                File(dir,"timeline.csv").writeText(log.csv(), Charsets.UTF_8)
                 File(dir,"data.json").writeText(log.json(), Charsets.UTF_8)
                 val png = EmotionArt.report(log, frame)
                 File(dir,"portrait.png").outputStream().use { png.compress(Bitmap.CompressFormat.PNG,100,it) }
@@ -700,23 +731,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openReport() {
-        if (cameraWanted) stopCamera()
-        finishSession()
-        val dir = reportFolder
-        if (dir == null) { status.text = "暂无记录";return }
-        if (!reportReady) { pendingOpenReport=true;status.text="正在生成报告…";return }
-        val image = ImageView(this).apply {
-            setImageURI(Uri.fromFile(File(dir,"portrait.png")));adjustViewBounds=true
-            scaleType=ImageView.ScaleType.FIT_CENTER
-        }
-        val scroll = android.widget.ScrollView(this).apply { addView(image) }
-        AlertDialog.Builder(this).setTitle("情绪画像").setView(scroll)
-            .setPositiveButton("分享报告") { _,_ -> shareReport(dir) }
-            .setNeutralButton("保存画像") { _,_ -> savePortrait() }.setNegativeButton("关闭",null).show()
+        if(cameraWanted)stopCamera()
+        sessionLog?.takeIf { it.summary().n>0 }?.let { studio.review(it.snapshot()) } ?: run { status.text="暂无记录" }
     }
     private fun shareReport(dir: File) {
         val uris = arrayListOf<Uri>()
-        for (name in listOf("report.html","portrait.png","data.json"))
+        for (name in listOf("report.html","portrait.png","data.json","timeline.csv").filter { File(dir,it).isFile })
             uris += FileProvider.getUriForFile(this, packageName + ".files",File(dir,name))
         val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
             type="*/*";putParcelableArrayListExtra(Intent.EXTRA_STREAM,uris)
@@ -799,17 +819,13 @@ class MainActivity : AppCompatActivity() {
         }
         box.addView(title("最高帧率"))
         val fpsGroup = group(FPS_CHOICES.map { "$it fps" }.toTypedArray(), FPS_CHOICES.indexOf(maxFps).coerceAtLeast(1)); box.addView(fpsGroup)
-        box.addView(title("平滑程度（EMA + 5 帧投票 + 迟滞）"))
+        box.addView(title("结果响应"))
         val smoothGroup = group(SMOOTH_NAMES, smoothIndex); box.addView(smoothGroup)
-        box.addView(title("推理加速（失败自动回退 CPU）"))
+        box.addView(title("推理引擎"))
         val accels = arrayOf("xnnpack", "nnapi", "cpu")
         val accelGroup = group(arrayOf("XNNPACK", "NNAPI", "CPU"), accels.indexOf(accel).coerceAtLeast(0)); box.addView(accelGroup)
-        val multi = android.widget.CheckBox(this).apply { text = "多人识别（最多 3 张人脸，更耗电）"; isChecked = multiFace }
+        val multi = android.widget.CheckBox(this).apply { text = "多人识别 · 最多 3 人"; isChecked = multiFace }
         box.addView(title("人脸")); box.addView(multi)
-        box.addView(TextView(this).apply {
-            text = "最高概率低于 45% 时显示“识别中…”；表情较弱且“平静”概率不低时显示“平静”。"
-            textSize = 12f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.label_tertiary)); setPadding(0, (12*dp).toInt(), 0, 0)
-        })
         AlertDialog.Builder(this).setTitle("设置").setView(android.widget.ScrollView(this).apply { addView(box) })
             .setPositiveButton("保存") { _, _ ->
                 maxFps = FPS_CHOICES[(fpsGroup.checkedRadioButtonId - 1000).coerceIn(0, 2)]
@@ -824,26 +840,26 @@ class MainActivity : AppCompatActivity() {
             }.setNegativeButton("取消", null).show()
     }
 
-    private fun showHistory() {
-        val dirs = (File(filesDir, "reports").listFiles()?.filter { File(it, "data.json").isFile } ?: emptyList()).sortedByDescending { it.name }.take(100)
-        if (dirs.isEmpty()) { AlertDialog.Builder(this).setTitle("历史记录").setMessage("还没有记录。停止识别后会自动保存一份报告。").setPositiveButton("好", null).show(); return }
-        val labels = dirs.map { d ->
-            try {
-                val o = org.json.JSONObject(File(d, "data.json").readText())
-                val means = o.getJSONArray("mean_probabilities")
-                var top = 0; for (i in 0 until means.length()) if (means.getDouble(i) > means.getDouble(top)) top = i
-                o.getString("started").substring(5, 16) + "  ·  " + (if (o.getString("mode") == "camera") "摄像头" else "照片") +
-                    "  ·  " + o.getDouble("duration").roundToInt() + " 秒  ·  " + EmotionArt.ZH.getOrElse(top) { "—" }
-            } catch (e: Exception) { d.name }
-        }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("历史记录").setItems(labels) { _, which ->
-            val dir = dirs[which]
-            val image = ImageView(this).apply { setImageURI(Uri.fromFile(File(dir, "portrait.png"))); adjustViewBounds = true }
-            AlertDialog.Builder(this).setTitle(labels[which]).setView(android.widget.ScrollView(this).apply { addView(image) })
-                .setPositiveButton("分享报告") { _, _ -> shareReport(dir) }
-                .setNeutralButton("删除") { _, _ -> dir.deleteRecursively(); status.text = "已删除" }
-                .setNegativeButton("关闭", null).show()
-        }.setNegativeButton("关闭", null).show()
+    private fun chooseSession() {
+        val names=arrayOf("日常观察 · 自由时长","专注片刻 · 30 秒","演讲练习 · 60 秒","深度观察 · 3 分钟")
+        AlertDialog.Builder(this).setTitle("观察方式").setItems(names) { _,i ->
+            if(cameraWanted)stopCamera()
+            sessionTitle=arrayOf("日常观察","专注片刻","演讲练习","深度观察")[i]
+            sessionLimit=intArrayOf(0,30,60,180)[i]
+            findViewById<TextView>(R.id.sessionModeBtn).text=sessionTitle+" ▾"
+        }.setNegativeButton("取消",null).show()
+    }
+    private fun selectPage(page: Int) {
+        activePage=page
+        for((id,i) in listOf(R.id.navLive to 0,R.id.navInsights to 1)) {
+            findViewById<TextView>(id).apply {
+                setTextColor(ContextCompat.getColor(this@MainActivity,if(i==page)R.color.accent else R.color.label_secondary))
+                setBackgroundResource(if(i==page)R.drawable.card_surface else android.R.color.transparent)
+            }
+        }
+        val root=findViewById<View>(R.id.root)
+        if(root.width>0)adjustLayout(root.width,root.height)
+        findViewById<android.widget.ScrollView>(R.id.contentScroll).smoothScrollTo(0,0)
     }
 
     private fun adjustLayout(width: Int, height: Int) {
@@ -854,6 +870,8 @@ class MainActivity : AppCompatActivity() {
         val capture=findViewById<LinearLayout>(R.id.captureColumn)
         val insights=findViewById<LinearLayout>(R.id.insightsColumn)
         columns.orientation=if(wide)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        capture.visibility=if(wide||activePage==0)View.VISIBLE else View.GONE
+        insights.visibility=if(wide||activePage==1)View.VISIBLE else View.GONE
         val gap=(12*density).toInt()
         val available=if(wide)(width-36*density)*.58f else width-24*density
         capture.layoutParams=LinearLayout.LayoutParams(if(wide)0 else -1,-2,if(wide)1.4f else 0f).apply { marginEnd=if(wide)gap else 0 }
@@ -905,9 +923,9 @@ class MainActivity : AppCompatActivity() {
             detector?.close()
             detector = null
         }
+        timerHandler.removeCallbacks(timerTick)
         worker.shutdown()
         reportWorker.shutdown()
         super.onDestroy()
     }
 }
-

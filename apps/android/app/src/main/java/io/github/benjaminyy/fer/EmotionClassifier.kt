@@ -36,6 +36,7 @@ class ModelConfig(
     val voteWindow: Int = 5,
     val hysteresis: Int = 3,
     val name: String = "",
+    val ttaFlip: Boolean = false,
 ) {
     companion object {
         private val ZH = mapOf(
@@ -62,6 +63,7 @@ class ModelConfig(
             }
             val ca = o.getJSONArray("classes")
             val classes = List(ca.length()) { ca.getString(it) }
+            require(classes == EmotionArt.CLASSES) { "Seven-class contract required" }
             val za = o.optJSONArray("classes_zh")
             val zh = if (za != null && za.length() == classes.size) List(za.length()) { za.getString(it) }
             else classes.map { ZH[it] ?: it }
@@ -78,7 +80,7 @@ class ModelConfig(
                 align,
                 g.optDouble("min_confidence", 0.45).toFloat(), g.optDouble("weak_neutral", 0.25).toFloat(),
                 g.optDouble("ema_alpha", 0.3).toFloat(), g.optInt("vote_window", 5), g.optInt("hysteresis_frames", 3),
-                o.optString("name", preset),
+                o.optString("name", preset), o.optBoolean("tta_flip", false),
             )
         }
     }
@@ -128,14 +130,15 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String
 
     /** 模型从 assets 复制到私有目录再加载，避免把整个模型读进 Java 堆（大模型时更省内存）。 */
     private fun copyModel(ctx: Context, asset: String): File {
-        val tag = asset.replace('/', '_')
+        val resolved = File(asset).normalize().path
+        val tag = resolved.replace('/', '_')
         val dst = File(ctx.filesDir, "$tag")
         val stamp = File(ctx.filesDir, "$tag.stamp")
         val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
         val want = "${pi.lastUpdateTime}:$asset"
         if (!dst.exists() || !stamp.exists() || stamp.readText() != want) {
             val tmp = File(ctx.filesDir, "$tag.tmp")
-            ctx.assets.open(asset).use { inp -> tmp.outputStream().use { inp.copyTo(it, 1 shl 16) } }
+            ctx.assets.open(resolved).use { inp -> tmp.outputStream().use { inp.copyTo(it, 1 shl 16) } }
             check(tmp.renameTo(dst)) { "Cannot install model asset" }
             stamp.writeText(want)
         }
@@ -214,7 +217,7 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String
         return out
     }
 
-    fun predict(src: Bitmap, box: RectF, landmarks: List<FaceLandmark> = emptyList()): FloatArray {
+    private fun predictOnce(flip: Boolean, src: Bitmap, box: RectF, landmarks: List<FaceLandmark> = emptyList()): FloatArray {
         val s = session ?: throw IllegalStateException("session closed")
         val tensors = mutableMapOf<String, OnnxTensor>()
         try {
@@ -226,7 +229,7 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String
                 bmp.recycle()
                 val data = FloatArray(3 * n)
                 for (j in 0 until n) {
-                    val p = px[j]
+                    val p = px[if(flip) (j / size) * size + (size - 1 - j % size) else j]
                     data[j] = (((p shr 16) and 0xFF) / 255f - cfg.mean[0]) / cfg.std[0]
                     data[n + j] = (((p shr 8) and 0xFF) / 255f - cfg.mean[1]) / cfg.std[1]
                     data[2 * n + j] = ((p and 0xFF) / 255f - cfg.mean[2]) / cfg.std[2]
@@ -254,9 +257,15 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String
         }
     }
 
+    fun predict(src: Bitmap, box: RectF, landmarks: List<FaceLandmark> = emptyList()): FloatArray {
+        val p = predictOnce(false,src,box,landmarks)
+        if (!cfg.ttaFlip) return p
+        val q = predictOnce(true,src,box,landmarks)
+        return FloatArray(p.size) { (p[it]+q[it])*.5f }
+    }
+
     override fun close() {
         session?.close()
         session = null
     }
 }
-

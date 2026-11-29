@@ -13,8 +13,8 @@ class Stabilizer(
     var alpha: Float = 0.3f,
     val window: Int = 5,
     var hold: Int = 3,
-    val minConf: Float = 0.45f,
-    val weakNeutral: Float = 0.25f,
+    val minConf: Float = 0f,
+    val weakNeutral: Float = 0f,
     val neutral: Int = EmotionArt.NEUTRAL,
 ) {
     enum class State { NONE, UNCERTAIN, WEAK, STABLE, CHANGING }
@@ -35,6 +35,7 @@ class Stabilizer(
             ema = null; history.clear(); shown = -1; pending = -1; pendingCount = 0
             return Result(-1, State.NONE, null)
         }
+        require(p.size == EmotionArt.N && p.all { it.isFinite() && it >= 0 } && p.sum() > 0)
         val total = p.sum().takeIf { it > 0f } ?: 1f
         val q = FloatArray(p.size) { p[it] / total }
         val e = ema
@@ -58,18 +59,13 @@ class Stabilizer(
 
     /** Photo mode: same gate, no temporal smoothing. */
     fun single(p: FloatArray): Result {
+        require(p.size == EmotionArt.N && p.all { it.isFinite() && it >= 0 } && p.sum() > 0)
         val total = p.sum().takeIf { it > 0f } ?: 1f
         val q = FloatArray(p.size) { p[it] / total }
         return gate(q.indices.maxByOrNull { q[it] }!!, State.STABLE, q)
     }
 
-    private fun gate(index: Int, state: State, s: FloatArray): Result {
-        if (s[index] < minConf) {
-            if (index != neutral && neutral in s.indices && s[neutral] >= weakNeutral) return Result(neutral, State.WEAK, s)
-            return Result(index, State.UNCERTAIN, s)
-        }
-        return Result(index, state, s)
-    }
+    private fun gate(index: Int, state: State, s: FloatArray): Result = Result(index,state,s)
 
     companion object {
         /** strength 1 = config defaults; <1 more responsive, >1 steadier. */
@@ -79,10 +75,6 @@ class Stabilizer(
             neutral = cfg.classes.indexOf("neutral"),
         )
 
-        fun headline(r: Result): String = when {
-            r.index < 0 || r.probs == null -> "未检测到人脸"
-            r.state == State.UNCERTAIN -> "识别中…"
-            else -> EmotionArt.friendly(r.index, r.probs[r.index])
-        }
+        fun headline(r: Result): String = if(r.probs == null) "—" else EmotionArt.ZH.getOrElse(r.index) { "—" }
     }
 }

@@ -1,0 +1,147 @@
+name: Build and validate EmoNexus 3.0
+on:
+  push:
+    branches: [release/v2.1]
+    paths: ['apps/**','docs/app.js','docs/index.html','docs/style.css','.github/workflows/build-v30.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: emonexus-v30-build
+  cancel-in-progress: true
+jobs:
+  models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1 gdown==5.2.0 timm==1.0.22
+      - run: python apps/v30/prepare_swp.py
+      - run: python apps/v30/test_v30.py
+      - uses: actions/upload-artifact@v4
+        with: {name: v30-models, path: apps/v30/model/}
+  legacy:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python apps/v30/verify_legacy.py
+  android:
+    needs: models
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.9'}
+      - name: Locate signing identity
+        id: signing
+        working-directory: apps/android
+        run: |
+          signing_file=$(gradle -q :app:signingPath --no-daemon | sed -n 's/^SIGNING_FILE=//p' | tail -1)
+          test -n "$signing_file"
+          echo "path=$signing_file" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: key
+        with:
+          path: ${{ steps.signing.outputs.path }}
+          key: emonexus-v21-stable-development-signing-v2
+      - name: Require existing signing certificate
+        if: steps.key.outputs.cache-hit != 'true'
+        run: exit 1
+      - uses: actions/download-artifact@v4
+        with: {name: v30-models, path: apps/android/app/src/main/assets/model}
+      - name: Compile test and lint Android
+        working-directory: apps/android
+        env:
+          VERSION_NAME: '3.0'
+        run: |
+          export VERSION_CODE=$((2000 + ${{ github.run_number }}))
+          gradle testReleaseUnitTest assembleRelease lintRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk ../../EmoNexus-Android.apk
+      - name: Verify upgrade certificate and exact application label
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2.2 -R "$GITHUB_REPOSITORY" -p EmoNexus-Android.apk -O previous.apk
+          signer=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
+          before=$($signer verify --print-certs previous.apk | grep 'SHA-256 digest' | head -1)
+          after=$($signer verify --print-certs EmoNexus-Android.apk | grep 'SHA-256 digest' | head -1)
+          test -n "$before" && test "$before" = "$after"
+          aapt=$(ls $ANDROID_HOME/build-tools/*/aapt | sort -V | tail -1)
+          $aapt dump badging EmoNexus-Android.apk | grep "application-label:'灵犀EmoNexus'"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v30-android-reports
+          path: |
+            apps/android/app/build/reports/
+            apps/android/app/build/test-results/
+      - uses: actions/upload-artifact@v4
+        with: {name: v30-android, path: EmoNexus-Android.apk}
+  windows:
+    needs: models
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - uses: actions/download-artifact@v4
+        with: {name: v30-models, path: apps/v30/model}
+      - run: pip install numpy==1.26.4 Pillow==11.0.0 opencv-python==4.10.0.84 onnxruntime-directml==1.20.0 pyinstaller==6.11.1
+      - name: Validate logic models and responsive UI
+        run: |
+          python apps/v30/test_v30.py
+          python apps/windows/emonexus.py --selftest source-selftest.txt
+          Get-Content -Encoding UTF8 source-selftest.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Source self-test failed' }
+          python apps/windows/emonexus.py --ui-smoke ui-validation
+          if ($LASTEXITCODE -ne 0) { throw 'UI self-test failed' }
+      - name: Package Windows application
+        working-directory: apps/windows
+        run: >-
+          pyinstaller --noconfirm --clean --windowed --name EmoNexus --icon assets/icon.ico
+          --add-data "assets;assets" --exclude-module matplotlib --exclude-module scipy
+          --exclude-module pandas --exclude-module IPython --exclude-module pytest emonexus.py
+      - name: Verify packaged application
+        shell: pwsh
+        run: |
+          $destination = 'apps/windows/dist/EmoNexus'
+          Copy-Item -Recurse apps/v30/model "$destination/model"
+          Copy-Item apps/v30/USAGE.md "$destination/使用说明.md"
+          $process = Start-Process -FilePath "$destination/EmoNexus.exe" -ArgumentList '--selftest packaged-selftest.txt' -WindowStyle Hidden -PassThru -Wait
+          Get-Content -Encoding UTF8 packaged-selftest.txt
+          if ($process.ExitCode -ne 0) { throw 'Packaged self-test failed' }
+          Compress-Archive -Path $destination -DestinationPath EmoNexus-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v30-windows
+          path: |
+            EmoNexus-Windows-x64.zip
+            source-selftest.txt
+            packaged-selftest.txt
+            ui-validation/
+  web:
+    needs: models
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - uses: actions/download-artifact@v4
+        with: {name: v30-models, path: docs/model/v30}
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python apps/v30/test_web.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: v30-web-reports, path: ui-validation/}

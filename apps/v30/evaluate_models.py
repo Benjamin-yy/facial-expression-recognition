@@ -25,7 +25,7 @@ def main():
         pixels=np.fromstring(r['pixels'],dtype=np.uint8,sep=' ').reshape(48,48)
         images.append(Image.fromarray(pixels).convert('RGB'))
     truth=np.array([r['emotion'] for r in selected]);report={}
-    for name,folder in [('SWP-single',ROOT/'model/fast'),('SWP-flip',ROOT/'model/balanced'),('v2.2',REPO/'docs/model/v22/balanced')]:
+    for name,folder in [('LibreFace-single',ROOT/'model/fast'),('LibreFace-flip',ROOT/'model/balanced'),('v2.2',REPO/'docs/model/v22/balanced')]:
         cfg=json.loads((folder/'config.json').read_text(encoding='utf-8'))
         so=ort.SessionOptions();so.intra_op_num_threads=2
         sess=ort.InferenceSession(str(folder/cfg.get('model_file','emotion.onnx')),so,providers=['CPUExecutionProvider'])
