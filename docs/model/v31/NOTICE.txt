@@ -1,0 +1,19 @@
+EmoNexus 3.1 contains official EmotiEffLib pretrained ONNX weights. Apache-2.0: see EmotiEffLib-LICENSE.txt.
+[
+  {
+    "preset": "balanced",
+    "name": "EmotiEffLib MobileViT",
+    "source": "https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/mobilevit_va_mtl.onnx",
+    "source_sha256": "93a2bee1f2e0b04e313c695078e9351c75e8fb4c457af4268a1716cb35601b0c"
+  },
+  {
+    "preset": "fast",
+    "name": "EmotiEffLib MobileFaceNet",
+    "source": "https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/mbf_va_mtl.onnx",
+    "source_sha256": "0323ace52ea6dbe9aa4a909d20933f7b8629c3fb41249e338f4316abf2a4828c"
+  }
+]
+Upstream commit: 8de2d590c5d6174cd6c381848db64da54daff46f.
+Modifications: canonical seven-class Gather/Softmax, exclusion of contempt and valence/arousal, float16 weight storage and float32 computation. No fitting or training.
+Research: Savchenko et al., CVPRW 2024, Leveraging Pre-trained Multi-task Deep Models for Trustworthy Facial Analysis in Affective Behaviour Analysis In-the-Wild; EmotiEffLib, ACM Multimedia 2026.
+RAVDESS: Livingstone & Russo (2018), DOI 10.5281/zenodo.1188976, CC BY-NC-SA 4.0; evaluation only, no dataset frames/videos bundled, no training.

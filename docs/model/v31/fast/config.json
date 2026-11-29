@@ -1,0 +1,61 @@
+{
+  "version": "3.1",
+  "name": "EmotiEffLib MobileFaceNet",
+  "inputs": [
+    {
+      "name": "input",
+      "size": 112
+    }
+  ],
+  "output": "probs",
+  "classes": [
+    "anger",
+    "disgust",
+    "fear",
+    "happiness",
+    "sadness",
+    "surprise",
+    "neutral"
+  ],
+  "classes_zh": [
+    "生气",
+    "厌恶",
+    "恐惧",
+    "开心",
+    "悲伤",
+    "惊讶",
+    "平静"
+  ],
+  "mean": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "std": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "crop_scale": 1.15,
+  "align": "none",
+  "apply_softmax": false,
+  "model_file": "../models/mbf/emotion.onnx",
+  "gate": {
+    "min_confidence": 0.0,
+    "weak_neutral": 0.0,
+    "ema_alpha": 0.45,
+    "vote_window": 3,
+    "hysteresis_frames": 2
+  },
+  "tta_flip": false,
+  "adaptive_min_face": 0,
+  "license": "Apache-2.0",
+  "upstream_commit": "8de2d590c5d6174cd6c381848db64da54daff46f",
+  "source": "https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/mbf_va_mtl.onnx",
+  "source_sha256": "0323ace52ea6dbe9aa4a909d20933f7b8629c3fb41249e338f4316abf2a4828c",
+  "sha256": "32bb1c7293e407c8814adbdf3557eb88587afefd2f5128f0c433405fa8a3f07c",
+  "preset": "fast",
+  "android_accelerators": [
+    "cpu"
+  ]
+}

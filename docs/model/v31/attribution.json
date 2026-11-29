@@ -1,0 +1,14 @@
+[
+  {
+    "preset": "balanced",
+    "name": "EmotiEffLib MobileViT",
+    "source": "https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/mobilevit_va_mtl.onnx",
+    "source_sha256": "93a2bee1f2e0b04e313c695078e9351c75e8fb4c457af4268a1716cb35601b0c"
+  },
+  {
+    "preset": "fast",
+    "name": "EmotiEffLib MobileFaceNet",
+    "source": "https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/mbf_va_mtl.onnx",
+    "source_sha256": "0323ace52ea6dbe9aa4a909d20933f7b8629c3fb41249e338f4316abf2a4828c"
+  }
+]

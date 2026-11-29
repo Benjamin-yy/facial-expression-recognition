@@ -1,0 +1,22 @@
+{
+  "mbf": {
+    "source_sha256": "0323ace52ea6dbe9aa4a909d20933f7b8629c3fb41249e338f4316abf2a4828c",
+    "converted_sha256": "32bb1c7293e407c8814adbdf3557eb88587afefd2f5128f0c433405fa8a3f07c",
+    "bytes": 4159494,
+    "reference_max_abs_error": 0.0003610551357269287,
+    "cpu_median_ms": 5.141678499999358,
+    "cpu_p95_ms": 5.2693506999968776,
+    "scope": "GitHub Actions x86 CPU; not Android hardware",
+    "license": "Apache-2.0"
+  },
+  "mobilevit": {
+    "source_sha256": "93a2bee1f2e0b04e313c695078e9351c75e8fb4c457af4268a1716cb35601b0c",
+    "converted_sha256": "4c62f64e4f9cb962cc875ac87e7505ebdcc4fc205bac822f04408e452c953069",
+    "bytes": 19803651,
+    "reference_max_abs_error": 0.0014081001281738281,
+    "cpu_median_ms": 34.540299999999746,
+    "cpu_p95_ms": 35.31869400000147,
+    "scope": "GitHub Actions x86 CPU; not Android hardware",
+    "license": "Apache-2.0"
+  }
+}
