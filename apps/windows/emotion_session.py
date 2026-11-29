@@ -32,17 +32,179 @@ class Stabilizer:
     @classmethod
     def from_config(cls, cfg, strength=1.0):
         g = (cfg or {}).get("gate", {})
-        alpha = min(1.0, max(0.05, g.get("ema_alpha", 0.3) / max(strength, 1e…10982 tokens truncated…v>').join('');
-el('narrative').textContent=V.length?'本次以'+Z[top]+'为主，平均得分 '+pct(means[top])+'。沿着时间轴回看，找到每一次变化。':'本次暂无有效采样。';
-function bars(p){return p.map((v,i)=>'<div class="row"><span>'+Z[i]+'</span><div class="track"><i style="width:'+v*100+'%;background:'+colors[i]+'"></i></div><b>'+pct(v)+'</b></div>').join('')}
-el('bars').innerHTML=bars(means);el('legend').innerHTML=Z.map((z,i)=>'<span><i style="background:'+colors[i]+'"></i>'+z+'</span>').join('');
-function point(i,r){let a=i*2*Math.PI/7-Math.PI/2;return [170+r*Math.cos(a),155+r*Math.sin(a)]}let svg='';[.25,.5,.75,1].forEach(l=>svg+='<polygon points="'+C.map((_,i)=>point(i,110*l).join(',')).join(' ')+'" fill="none" stroke="var(--line)"/>');C.forEach((_,i)=>{let p=point(i,135);svg+='<text x="'+p[0]+'" y="'+(p[1]+5)+'" text-anchor="middle">'+Z[i]+'</text>'});svg+='<polygon points="'+means.map((v,i)=>point(i,110*Math.max(.015,v)).join(',')).join(' ')+'" fill="#8e80ee44" stroke="var(--accent)" stroke-width="2.5"/>';el('radar').innerHTML=svg;
-el('seek').max=Math.max(0,T.length-1);function seek(){let x=T[+el('seek').value];el('momentLabel').textContent=x?.p?Z[x.k]:'—';el('momentTime').textContent=fmt(x?.t||0)+' / '+fmt(duration);el('momentBars').innerHTML=bars(x?.p||C.map(()=>0));draw()}el('seek').oninput=seek;
-function draw(){let cv=el('timeline'),r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1;cv.width=r.width*dpr;cv.height=64*dpr;let g=cv.getContext('2d');g.scale(dpr,dpr);T.forEach((x,i)=>{let n=T[i+1],w=(n?Math.min(.75,n.t-x.t):.5)/Math.max(1,duration)*r.width;g.fillStyle=x.p?colors[x.k]:'#bbb';g.fillRect(x.t/Math.max(1,duration)*r.width,4,Math.max(1,w),56)});let x=T[+el('seek').value];if(x){let p=x.t/Math.max(1,duration)*r.width;g.strokeStyle=getComputedStyle(document.body).color;g.lineWidth=2;g.beginPath();g.moveTo(p,0);g.lineTo(p,64);g.stroke()}}
-const marks=D.markers||[];el('marks').innerHTML=marks.length?marks.map(m=>'<div class="mark"><b>'+fmt(m.t)+'</b><span>'+esc(m.label||'标记')+'</span></div>').join(''):'<span class="muted">暂无标记</span>';
-let M=C.map(()=>C.map(()=>0));for(let i=1;i<T.length;i++){let a=T[i-1],b=T[i];if(a.p&&b.p&&a.k!==b.k&&b.t-a.t<1)M[a.k][b.k]++}let mx=Math.max(1,...M.flat()),html='<div></div>'+Z.map(z=>'<div>'+z+'</div>').join('');M.forEach((row,i)=>{html+='<div>'+Z[i]+'</div>'+row.map(v=>'<div style="background:rgba(117,104,220,'+(v ? .15+.7*v/mx : 0)+')">'+(v||'·')+'</div>').join('')});el('matrix').innerHTML=html;
-function save(name,text,type){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-function downloadJSON(){save('EmoNexus-session.json',JSON.stringify(D,null,2),'application/json')}
-function downloadCSV(){let rows=[['seconds','label',...C],...T.map(x=>[x.t,x.p?C[x.k]:'',...(x.p||C.map(()=>''))])];save('EmoNexus-timeline.csv','\ufeff'+rows.map(r=>r.join(',')).join('\r\n'),'text/csv;charset=utf-8')}
-window.onresize=draw;seek();
-</script></html>
+        alpha = min(1.0, max(0.05, g.get("ema_alpha", 0.3) / max(strength, 1e-3)))
+        hold = max(1, round(g.get("hysteresis_frames", 3) * strength))
+        return cls(alpha, g.get("vote_window", 5), hold, g.get("min_confidence", 0.45), g.get("weak_neutral", 0.25))
+
+    def reset(self):
+        self.ema = None
+        self.history = deque(maxlen=self.window)
+        self.shown = -1
+        self.pending, self.pending_count = -1, 0
+        self.switches = 0
+        self.frames = 0
+
+    def update(self, probs):
+        """Returns (display_index, state, smoothed_probs). state: none | uncertain | weak | stable | changing."""
+        if probs is None:
+            self.ema = None
+            self.history.clear()
+            self.shown = -1
+            self.pending, self.pending_count = -1, 0
+            return -1, "none", None
+        p = [float(v) for v in probs]
+        if len(p)!=N or any(not math.isfinite(v) or v<0 for v in p) or sum(p)<=0:
+            raise ValueError("Expected seven finite nonnegative scores")
+        s = sum(p) or 1.0
+        p = [v / s for v in p]
+        self.ema = p if self.ema is None else [self.alpha * a + (1 - self.alpha) * b for a, b in zip(p, self.ema)]
+        top = max(range(len(self.ema)), key=self.ema.__getitem__)
+        self.history.append(top)
+        self.frames += 1
+        counts = Counter(self.history)
+        best = max(counts.values())
+        tied = [k for k, c in counts.items() if c == best]
+        vote = top if top in tied else next(k for k in reversed(self.history) if k in tied)
+        state = "stable"
+        if self.shown < 0:
+            self.shown = vote
+        elif vote != self.shown:
+            if vote == self.pending:
+                self.pending_count += 1
+            else:
+                self.pending, self.pending_count = vote, 1
+            if self.pending_count >= self.hold:
+                self.shown, self.switches = vote, self.switches + 1
+                self.pending, self.pending_count = -1, 0
+            else:
+                state = "changing"
+        else:
+            self.pending, self.pending_count = -1, 0
+        shown = self.shown
+        return shown, state, list(self.ema)
+
+    def single(self, probs):
+        """Photo mode: no temporal smoothing, same confidence gate."""
+        self.reset()
+        p = [float(v) for v in probs]
+        if len(p)!=N or any(not math.isfinite(v) or v<0 for v in p) or sum(p)<=0:
+            raise ValueError("Expected seven finite nonnegative scores")
+        s = sum(p) or 1.0
+        p = [v / s for v in p]
+        top = max(range(len(p)), key=p.__getitem__)
+        return top, "stable", p
+
+
+def headline(index, state, probs):
+    return ZH[index] if probs is not None and 0 <= index < N else "—"
+
+
+class EmotionSession:
+    def __init__(self, mode="camera", model=""):
+        self.mode, self.model = mode, model
+        self.started = datetime.now().isoformat(timespec="seconds")
+        self.clock = time.monotonic()
+        self.samples = []
+        self.markers = []
+        self.title = "日常观察"
+        self.last = -1.0
+        self._sums, self._counts = [0.0] * N, [0] * N
+        self._valid = self._switches = self._pairs = self._label_switches = 0
+        self._confidence = self._delta = 0.0
+        self._previous = self._cached = None
+        self._last_label = None
+
+    def add(self, probs, timestamp=None, force=False, label=None):
+        t = time.monotonic() - self.clock if timestamp is None else float(timestamp)
+        if not force and t - self.last < 0.5:
+            return False
+        if probs is None:
+            p = None
+        else:
+            p = [float(x) for x in probs]
+            if len(p) != N or any(not math.isfinite(x) or x < 0 for x in p) or sum(p) <= 0:
+                raise ValueError(f"Expected {N} finite nonnegative scores")
+            total = sum(p)
+            p = [v / total for v in p]
+        top = None if p is None else max(range(N), key=p.__getitem__)
+        k = top if label is None or p is None else int(label)
+        self.samples.append(dict(t=round(t, 3), p=p, k=k))
+        self.last = t
+        self._cached = None
+        if p is None:
+            self._previous = None
+            self._last_label = None
+            return True
+        self._valid += 1
+        for i in range(N):
+            self._sums[i] += p[i]
+        self._counts[k] += 1
+        self._confidence += p[top]
+        if self._last_label is not None and k != self._last_label:
+            self._label_switches += 1
+        self._last_label = k
+        if self._previous is not None:
+            self._switches += int(max(range(N), key=self._previous.__getitem__) != top)
+            self._delta += sum(abs(p[i] - self._previous[i]) for i in range(N)) / 2
+            self._pairs += 1
+        self._previous = p
+        return True
+
+    def summary(self):
+        if self._cached is not None:
+            return self._cached
+        n = self._valid
+        means = [v / n if n else 0 for v in self._sums]
+        duration = self.samples[-1]["t"] if self.samples else 0
+        face_minutes = n * 0.5 / 60
+        self._cached = dict(samples=n, observations=len(self.samples), duration=duration,
+                            means=means, shares=[v / n if n else 0 for v in self._counts],
+                            confidence=self._confidence / n if n else 0, switches=self._switches,
+                            label_switches=self._label_switches,
+                            flips_per_min=self._label_switches / face_minutes if face_minutes >= 0.25 else None,
+                            stability=1 - self._delta / self._pairs if self._pairs else None,
+                            dominant=CLASSES[max(range(N), key=means.__getitem__)] if n else None)
+        return self._cached
+
+    def narrative(self):
+        """Short Chinese summary of the session, worded as observations of model output."""
+        s = self.summary()
+        if not s["samples"]:
+            return "本次没有检测到人脸，暂无可总结的记录。"
+        order = sorted(range(N), key=lambda i: -s["means"][i])
+        first, second = order[0], order[1]
+        lines = [f"本次共记录 {s['duration']:.0f} 秒、{s['samples']} 个有效采样。",
+                 f"模型输出以「{ZH[first]}」为主（平均 {s['means'][first]:.0%}），其次是「{ZH[second]}」（{s['means'][second]:.0%}）。"]
+        if s["stability"] is not None:
+            level = "非常平稳" if s["stability"] >= 0.9 else "较平稳" if s["stability"] >= 0.75 else "变化较多"
+            lines.append(f"相邻采样的预测稳定度 {s['stability']:.0%}，表情{level}。")
+        if s["flips_per_min"] is not None:
+            lines.append(f"显示标签每分钟切换约 {s['flips_per_min']:.1f} 次。")
+        lines.append("以上只是表情识别模型的统计，不代表真实情绪、心理状态或性格。")
+        return "".join(lines)
+
+    def payload(self):
+        return dict(version="3.0", title=self.title, markers=self.markers, started=self.started, mode=self.mode, model=self.model,
+                    classes=CLASSES, summary=self.summary(), narrative=self.narrative(), timeline=self.samples)
+
+    def mark(self, label="关键时刻"):
+        if not self.samples:
+            return False
+        self.markers.append(dict(t=self.samples[-1]["t"], label=str(label)))
+        return True
+
+    def csv(self):
+        import csv, io
+        out=io.StringIO();writer=csv.writer(out)
+        writer.writerow(["seconds","label"]+CLASSES)
+        for x in self.samples:
+            writer.writerow([x["t"],CLASSES[x["k"]] if x["p"] is not None else ""]+(x["p"] or [""]*N))
+        return "\ufeff"+out.getvalue()
+
+    def html_report(self, dark=False):
+        import json, sys
+        from pathlib import Path
+        root=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent))
+        candidates=[root/"assets/report.html",Path(__file__).resolve().parent.parent/"shared/report.html"]
+        template=next(p for p in candidates if p.is_file()).read_text(encoding="utf-8")
+        return template.replace("__PAYLOAD__",json.dumps(self.payload(),ensure_ascii=False).replace("</","<\\/"))
