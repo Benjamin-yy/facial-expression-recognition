@@ -2,7 +2,7 @@ name: Build and validate EmoNexus 3.0
 on:
   push:
     branches: [release/v2.1]
-    paths: ['apps/**','docs/app.js','docs/index.html','docs/style.css','.github/workflows/build-v30.yml']
+    paths: ['apps/android/**','apps/windows/**','docs/app.js','docs/index.html','docs/style.css','.github/workflows/build-v30.yml']
   workflow_dispatch:
 permissions:
   contents: read

@@ -30,6 +30,8 @@ class EmotionModel:
             cfg = json.load(f)
         self.cfg = cfg
         self.classes = list(cfg["classes"])
+        from emotion_session import CLASSES
+        if self.classes != CLASSES: raise ValueError("Seven-class contract required")
         zh = cfg.get("classes_zh")
         self.classes_zh = list(zh) if zh else [ZH.get(c, c) for c in self.classes]
         self.output = cfg.get("output", "probs")
@@ -119,6 +121,9 @@ class EmotionModel:
             feeds[name] = ((c - self.mean) / self.std)[None].astype(np.float32)
         try:
             p = self.sess.run([self.output], feeds)[0][0]
+            if self.cfg.get("tta_flip"):
+                other={name:np.ascontiguousarray(value[:,:,:,::-1]) for name,value in feeds.items()}
+                p=(p+self.sess.run([self.output],other)[0][0])*.5
         except Exception:
             if self.provider == "CPUExecutionProvider":
                 raise
@@ -129,6 +134,9 @@ class EmotionModel:
             self.sess = ort.InferenceSession(self.path, so, providers=["CPUExecutionProvider"])
             self.provider = "CPUExecutionProvider"
             p = self.sess.run([self.output], feeds)[0][0]
+            if self.cfg.get("tta_flip"):
+                other={name:np.ascontiguousarray(value[:,:,:,::-1]) for name,value in feeds.items()}
+                p=(p+self.sess.run([self.output],other)[0][0])*.5
         p = np.asarray(p, np.float64)
         if p.shape != (len(self.classes),) or not np.isfinite(p).all():
             raise ValueError("Model class count or output values do not match config.json")
@@ -165,4 +173,3 @@ class FaceDetector:
                 res.append((x, y, w, h, float(f[-1]), (f[4:14].reshape(5,2) / k).tolist()))
         res.sort(key=lambda r: r[2] * r[3], reverse=True)
         return res
-
