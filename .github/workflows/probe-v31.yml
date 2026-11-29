@@ -1,0 +1,17 @@
+name: Probe licensed models and color evaluation transport
+on:
+  push:
+    branches: [release/v2.1]
+    paths: ['.github/workflows/probe-v31.yml','apps/v31/probe.py']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1
+      - run: python apps/v31/probe.py
