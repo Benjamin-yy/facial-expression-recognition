@@ -1,0 +1,22 @@
+{
+  "research_model": "CMNet (IEEE TIP 2026, doi:10.1109/TIP.2026.3688163)",
+  "research_source": "https://drive.google.com/uc?id=1iVW4RuRmXqXeoN0WjCU_Npg_Mgykw8kV",
+  "research_upstream": "d70eada1f67122364639024cdadffe6b395ecb4e",
+  "low_resolution_model": "SWSL ResNet-18 (external FER2013 checkpoint; not a new 2026 architecture)",
+  "low_resolution_source": "https://raw.githubusercontent.com/TyomPapiyan/fer2013-emotion-scanner/dffd2628d872377b245f957202c06bbb7cb7e42d/fer2013_emotion_resnet18_v2.pt",
+  "routing": "Smart mode uses CMNet for detailed colour faces and SWSL for faces below112 pixels or near-grayscale crops. Power-saving mode uses SWSL only.",
+  "training_performed": false,
+  "classes": [
+    "anger",
+    "disgust",
+    "fear",
+    "happiness",
+    "sadness",
+    "surprise",
+    "neutral"
+  ],
+  "onnx_sha256": {
+    "cmnet": "656c03459961ce7e492706a02196fe7174ff7cfd5dae4d5d5ec29f768efb2270",
+    "lowres": "d32696bd4d0c206b84ccbddfa99f977722e93c0e842c250de16dedb217d59647"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "affectnet7": {
+    "size_mb": 22.578049,
+    "cpu_median_ms": 37.370097000035685,
+    "max_error": 9.359419345855713e-05,
+    "source_sha256": "a3b12edd108c593b5dff85c1138193bba32e7ac382a62261430b697bd6c3227b"
+  }
+}

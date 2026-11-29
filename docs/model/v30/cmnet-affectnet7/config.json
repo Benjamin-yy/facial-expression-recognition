@@ -1,0 +1,55 @@
+{
+  "name": "CMNet · TIP 2026 · affectnet7",
+  "version": "3.0",
+  "inputs": [
+    {
+      "name": "input_224",
+      "size": 224
+    }
+  ],
+  "output": "probs",
+  "classes": [
+    "anger",
+    "disgust",
+    "fear",
+    "happiness",
+    "sadness",
+    "surprise",
+    "neutral"
+  ],
+  "classes_zh": [
+    "生气",
+    "厌恶",
+    "恐惧",
+    "开心",
+    "悲伤",
+    "惊讶",
+    "平静"
+  ],
+  "mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "crop_scale": 1.0,
+  "align": "rotate",
+  "apply_softmax": false,
+  "model_file": "emotion.onnx",
+  "upstream_commit": "d70eada1f67122364639024cdadffe6b395ecb4e",
+  "source_sha256": "a3b12edd108c593b5dff85c1138193bba32e7ac382a62261430b697bd6c3227b",
+  "source": "https://drive.google.com/uc?id=1iVW4RuRmXqXeoN0WjCU_Npg_Mgykw8kV",
+  "sha256": "656c03459961ce7e492706a02196fe7174ff7cfd5dae4d5d5ec29f768efb2270",
+  "training_performed": false,
+  "gate": {
+    "min_confidence": 0,
+    "weak_neutral": 0,
+    "ema_alpha": 0.45,
+    "vote_window": 3,
+    "hysteresis_frames": 2
+  }
+}

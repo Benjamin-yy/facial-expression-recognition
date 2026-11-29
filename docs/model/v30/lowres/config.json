@@ -1,0 +1,54 @@
+{
+  "name": "SWSL-ResNet18 \u00b7 Low Resolution",
+  "inputs": [
+    {
+      "name": "input_48",
+      "size": 48
+    }
+  ],
+  "output": "probs",
+  "classes": [
+    "anger",
+    "disgust",
+    "fear",
+    "happiness",
+    "sadness",
+    "surprise",
+    "neutral"
+  ],
+  "classes_zh": [
+    "\u751f\u6c14",
+    "\u538c\u6076",
+    "\u6050\u60e7",
+    "\u5f00\u5fc3",
+    "\u60b2\u4f24",
+    "\u60ca\u8bb6",
+    "\u5e73\u9759"
+  ],
+  "mean": [
+    0,
+    0,
+    0
+  ],
+  "std": [
+    1,
+    1,
+    1
+  ],
+  "crop_scale": 1.15,
+  "align": "none",
+  "apply_softmax": false,
+  "model_file": "emotion.onnx",
+  "source": "https://raw.githubusercontent.com/TyomPapiyan/fer2013-emotion-scanner/dffd2628d872377b245f957202c06bbb7cb7e42d/fer2013_emotion_resnet18_v2.pt",
+  "source_sha256": "5b07a18e196bf8eaa5103babaeed36ace6cee136873ad915498f5dc3e57be364",
+  "upstream_commit": "dffd2628d872377b245f957202c06bbb7cb7e42d",
+  "training_performed": false,
+  "sha256": "d32696bd4d0c206b84ccbddfa99f977722e93c0e842c250de16dedb217d59647",
+  "gate": {
+    "min_confidence": 0,
+    "weak_neutral": 0,
+    "ema_alpha": 0.45,
+    "vote_window": 3,
+    "hysteresis_frames": 2
+  }
+}
