@@ -192,11 +192,15 @@ jobs:
           api-level: 30
           arch: x86_64
           profile: pixel_2
+          disk-size: 2048M
+          ram-size: 2048M
+          heap-size: 512M
+          emulator-boot-timeout: 180
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           working-directory: apps/android
           script: |
-            bash -c 'set +e; gradle connectedDebugAndroidTest --no-daemon --stacktrace; code=$?; adb logcat -d > ../../native-android-logcat.txt; grep -E "EmoNexusBench|Fatal signal|Abort message|libc..abi" ../../native-android-logcat.txt || true; exit "$code"'
+            bash -c 'set +e; timeout 480s gradle connectedDebugAndroidTest --no-daemon --stacktrace; code=$?; adb logcat -d > ../../native-android-logcat.txt; grep -E "EmoNexusBench|Fatal signal|Abort message|libc..abi" ../../native-android-logcat.txt || true; exit "$code"'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
