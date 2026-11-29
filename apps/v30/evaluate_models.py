@@ -19,13 +19,14 @@ def main():
     for i,r in enumerate(rows): by[int(r['emotion'])].append(i)
     rng=np.random.default_rng(20261129)
     chosen=sorted(int(i) for ids in by.values() for i in rng.choice(ids,min(100,len(ids)),replace=False))
-    selected=[rows[i] for i in chosen]
+    selected=[r for r in rows if r['Usage']=='PrivateTest']
+    print('Original PrivateTest rows:',len(selected),flush=True)
     images=[]
     for r in selected:
         pixels=np.fromstring(r['pixels'],dtype=np.uint8,sep=' ').reshape(48,48)
         images.append(Image.fromarray(pixels).convert('RGB'))
     truth=np.array([r['emotion'] for r in selected]);report={}
-    for name,folder in [('CMNet-AffectNet7',ROOT/'model/cmnet-affectnet7'),('CMNet-RAFDB',ROOT/'model/cmnet-rafdb')]:
+    for name,folder in [('CMNet-AffectNet7',ROOT/'model/cmnet-affectnet7'),('CMNet-RAFDB',ROOT/'model/cmnet-rafdb'),('LowRes-SWSL',ROOT/'model/lowres')]:
         cfg=json.loads((folder/'config.json').read_text(encoding='utf-8'))
         so=ort.SessionOptions();so.intra_op_num_threads=2
         sess=ort.InferenceSession(str(folder/cfg.get('model_file','emotion.onnx')),so,providers=['CPUExecutionProvider'])
@@ -47,7 +48,7 @@ def main():
         print(name,json.dumps(report[name]),flush=True)
     result=dict(dataset=URL,dataset_sha256=SHA,selection_seed=20261129,selected_indices=chosen,
         class_order=CLASSES,examples=len(selected),per_class=np.bincount(truth,minlength=7).tolist(),results=report,
-        scope='External cross-dataset evaluation of released checkpoints. Images are cropped faces resized directly. FER2013 mirror is re-split, not the official PrivateTest. v2.2 training overlap cannot be excluded; this is not proof of deployment accuracy.',
+        scope='External cross-dataset evaluation of released checkpoints. Images are cropped faces resized directly. Only original FER2013 PrivateTest rows from a SHA256-pinned mirror are scored. No v2.0/v2.2 scores are used. Cross-dataset, cropped-image evaluation; not phone-camera accuracy.',
         training=False)
     (ROOT/'model/accuracy.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
     print(json.dumps(result,indent=2))
