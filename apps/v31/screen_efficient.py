@@ -8,7 +8,9 @@ BASE=f"https://raw.githubusercontent.com/zengqunzhao/EfficientFace/{UP}/"
 cache=ROOT/"_efficient";(cache/"models").mkdir(parents=True,exist_ok=True)
 (cache/"models/__init__.py").write_text("")
 for name in ["EfficientFace.py","modulator.py"]:
-    (cache/"models"/name).write_bytes(urllib.request.urlopen(BASE+"models/"+name,timeout=120).read())
+    source=urllib.request.urlopen(BASE+"models/"+name,timeout=120).read().decode("utf-8")
+    if name=="modulator.py":source=source.replace("in_tensor.size(2)","int(in_tensor.size(2))")
+    (cache/"models"/name).write_text(source,encoding="utf-8")
 sys.path.insert(0,str(cache))
 from models.EfficientFace import efficient_face
 class RecorderMeter:
