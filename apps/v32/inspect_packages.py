@@ -1,0 +1,32 @@
+"""Open the real APK and ZIP: exactly one emotion model, byte-identical to 3.1 fast, no MobileViT, smaller than 3.1."""
+import hashlib, json, sys, zipfile
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]
+SHA = "32bb1c7293e407c8814adbdf3557eb88587afefd2f5128f0c433405fa8a3f07c"
+V31_SIZES = {"EmoNexus-Android.apk": 50772847, "EmoNexus-Windows-x64.zip": 114415809}
+
+def inspect(path, prefix, android=False):
+    cfg_expected = (ROOT / "docs/model/v31/fast/config.json").read_bytes()
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        models = [n for n in names if n.startswith(prefix) and n.endswith(".onnx")]
+        assert models == [prefix + "models/mbf/emotion.onnx"], (path, models)
+        assert hashlib.sha256(z.read(models[0])).hexdigest() == SHA, path
+        assert z.read(prefix + "fast/config.json") == cfg_expected, path
+        assert not any(n.startswith(prefix + "balanced/") for n in names), path
+        assert not any("mobilevit" in n.lower() for n in names), path
+        for name in ["NOTICE.txt", "EmotiEffLib-LICENSE.txt", "model-manifest.json"]:
+            assert z.getinfo(prefix + name).file_size > 0, (path, name)
+        manifest = json.loads(z.read(prefix + "model-manifest.json"))
+        assert manifest["single_model"] is True and manifest["sha256"] == SHA
+        if android:
+            assert not any(n.startswith("lib/x86") for n in names), "Unexpected test ABI in release APK"
+    size = Path(path).stat().st_size
+    old = V31_SIZES[Path(path).name]
+    assert size < old, (path, "package must be smaller than 3.1", size, old)
+    print("V32_PACKAGE_SINGLE_FAST_MODEL_VERIFIED", Path(path).name, models[0], SHA, size, "bytes vs 3.1", old, flush=True)
+
+if __name__ == "__main__":
+    folder = Path(sys.argv[1] if len(sys.argv) > 1 else "out")
+    inspect(folder / "EmoNexus-Android.apk", "assets/model/", True)
+    inspect(folder / "EmoNexus-Windows-x64.zip", "EmoNexus/model/")

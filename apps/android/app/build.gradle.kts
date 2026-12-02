@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.benjaminyy.fer.v21"
         minSdk = 24
         targetSdk = 34
-        versionCode = 31000 + (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "3.1"
+        versionCode = 32000 + (System.getenv("VERSION_CODE") ?: "1").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "3.2"
         ndk { abiFilters += (System.getenv("CI_ANDROID_ABI")?.let { listOf(it) } ?: listOf("arm64-v8a", "armeabi-v7a")) }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

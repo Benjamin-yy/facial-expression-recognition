@@ -41,6 +41,8 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
+import android.provider.Settings
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
@@ -81,6 +83,10 @@ class MainActivity : AppCompatActivity() {
         private val FPS_CHOICES = intArrayOf(10, 15, 20)
         private val SMOOTH_NAMES = arrayOf("灵敏", "标准", "平稳")
         private val SMOOTH_STRENGTH = floatArrayOf(0.6f, 1f, 1.6f)
+        /** 3.2 ships exactly one model: the 3.1 fast (MobileFaceNet) model. */
+        private const val MODEL_PRESET = "fast"
+        /** Power saving keeps the same model and only lowers how often it runs. */
+        private const val ECO_FPS = 5
 
         /** 每类情绪的表情符号和颜色（Apple 系统色） */
         private val EMOJI = mapOf(
@@ -125,7 +131,9 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             if (!cameraWanted) return
             val left = ((deadline-SystemClock.elapsedRealtime()+999)/1000).coerceAtLeast(0)
-            findViewById<TextView>(R.id.sessionModeBtn).text = if(deadline>0) "${sessionTitle} · ${left}s" else sessionTitle+" ▾"
+            val elapsed = ((SystemClock.elapsedRealtime()-sessionStartedAt)/1000).coerceAtLeast(0)
+            findViewById<TextView>(R.id.sessionModeBtn).text = if(deadline>0) "${sessionTitle} · 剩余 ${left}s"
+                else "%s · %d:%02d ▾".format(Locale.ROOT, sessionTitle, elapsed/60, elapsed%60)
             if(deadline>0 && left==0L) { stopCamera(); selectPage(1); return }
             timerHandler.postDelayed(this,1000)
         }
@@ -133,7 +141,9 @@ class MainActivity : AppCompatActivity() {
     private val studio by lazy { ReviewStudio(this) { shareReport(it) } }
     private var lastTop = -1
     private var modelInfo = ""
-    @Volatile private var selectedPreset = "balanced"
+    @Volatile private var ecoMode = false
+    private var keepAwake = true
+    private var sessionStartedAt = 0L
     @Volatile private var generation = 0
     private var sessionLog: SessionLog? = null
     private var reportFolder: File? = null
@@ -171,8 +181,10 @@ class MainActivity : AppCompatActivity() {
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) startCamera() else {
             cameraWanted = false
+            timerHandler.removeCallbacks(timerTick)
             setStartState(false)
-            status.text = "相机权限未开启"
+            status.text = "相机权限未开启 · 仍可选择照片识别"
+            explainCameraPermission()
         }
     }
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -204,10 +216,12 @@ class MainActivity : AppCompatActivity() {
         pickBtn = findViewById(R.id.pickBtn)
 
         findViewById<View>(R.id.previewCard).clipToOutline = true   // 取景画面裁成圆角
-        selectedPreset = prefs.getString("preset_v31", "balanced") ?: "balanced"
+        // 3.1 users who picked 省电 keep the low-frequency behaviour; the model is now always the fast one.
+        ecoMode = if (prefs.contains("eco_v32")) prefs.getBoolean("eco_v32", false) else prefs.getString("preset_v31", "") == "fast"
+        keepAwake = prefs.getBoolean("keep_awake", true)
         maxFps = prefs.getInt("fps", 15); smoothIndex = prefs.getInt("smooth", 1).coerceIn(0, 2)
         multiFace = prefs.getBoolean("multi", false); accel = "cpu"
-        cfg = ModelConfig.load(this, selectedPreset)
+        cfg = ModelConfig.load(this, MODEL_PRESET)
         require(cfg.classes == EmotionArt.CLASSES)
         timelineView = EmotionChart(this)
         findViewById<LinearLayout>(R.id.timelineHolder).addView(timelineView, LinearLayout.LayoutParams(-1, (130 * resources.displayMetrics.density).toInt()))
@@ -215,7 +229,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<LinearLayout>(R.id.portraitHolder).addView(portraitView, LinearLayout.LayoutParams(-1, (250 * resources.displayMetrics.density).toInt()))
         portraitStats = findViewById(R.id.portraitStats)
         emoColors = IntArray(cfg.classes.size) { EmotionArt.COLORS[it] }
-        modelInfo = "模型 ${cfg.inputs.joinToString { "${it.first}(${it.second})" }} · ${cfg.classes.size} 类"
+        modelInfo = presetName() + " · ${cfg.classes.size} 类"
         buildBars()
 
         TextViewCompat.setCompoundDrawableTintList(startBtn, ColorStateList.valueOf(ContextCompat.getColor(this, R.color.on_accent)))
@@ -247,7 +261,7 @@ class MainActivity : AppCompatActivity() {
         }
         tappable(findViewById(R.id.reviewBtn)) { sessionLog?.let { studio.review(it.snapshot()) } }
         selectPage(0)
-        tappable(findViewById(R.id.modelBtn)) { chooseModel() }
+        tappable(findViewById(R.id.modelBtn)) { toggleEco() }
         tappable(findViewById(R.id.screenshotBtn)) { saveScreenshot() }
         tappable(findViewById(R.id.reportBtn)) { openReport() }
         updateModelButton()
@@ -410,8 +424,14 @@ class MainActivity : AppCompatActivity() {
             setGravity(Gravity.BOTTOM)
         }
 
-        d.findViewById<TextView>(R.id.aboutVersion)?.text = "EmoNexus"
-        d.findViewById<TextView>(R.id.aboutModel)?.text = cfg.name + "\n" + cfg.classesZh.joinToString(" · ")
+        val version = (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { null }) ?: "3.2"
+        d.findViewById<TextView>(R.id.aboutVersion)?.text = "EmoNexus · 版本 $version"
+        val bytes = try { assets.openFd("model/models/mbf/emotion.onnx").use { it.length } } catch (_: Exception) { -1L }
+        d.findViewById<TextView>(R.id.aboutModel)?.text = cfg.name + " · 极速模型（唯一）\n" +
+            "输入 ${cfg.inputs.firstOrNull()?.second ?: 112}px" + (if (bytes > 0) " · %.2f MB".format(Locale.ROOT, bytes / 1048576.0) else "") +
+            " · 仅在本机运行\nSHA-256 ${cfg.sha256.take(16)}…\n\n" + cfg.classesZh.joinToString(" · ") +
+            "\n\n" + (if (ecoMode) "当前：省电 · 每秒最多识别 $ECO_FPS 次" else "当前：极速 · 每秒最多识别 $maxFps 次") +
+            "\n识别结果仅为表情模型输出，不代表真实情绪"
         d.findViewById<View>(R.id.aboutDone)?.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             d.dismiss()
@@ -433,7 +453,7 @@ class MainActivity : AppCompatActivity() {
         }
         classifier?.let { return it }
         runOnUiThread { status.text = "准备中…" }
-        val c = EmotionClassifier(applicationContext, selectedPreset, accel)
+        val c = EmotionClassifier(applicationContext, MODEL_PRESET, accel)
         classifier = c
         runOnUiThread { status.text = presetName() + " · " + c.provider }
 
@@ -498,7 +518,10 @@ class MainActivity : AppCompatActivity() {
                 provider.bindToLifecycle(this, sel(facing), preview, analysis)
                 cameraActive = true
                 placeholder.visibility = View.GONE
-                status.text = "识别中"
+                cameraPreview.alpha = 0f
+                cameraPreview.animate().alpha(1f).setDuration(260).start()
+                setKeepAwake(true)
+                status.text = if (ecoMode) "识别中 · 省电" else "识别中"
             } catch (e: Exception) {
                 Log.e(TAG, "camera", e)
                 cameraWanted = false
@@ -518,11 +541,13 @@ class MainActivity : AppCompatActivity() {
         cameraWanted = false
         cameraActive = false
         cameraProvider?.unbindAll()
+        setKeepAwake(false)
         setStartState(false)
         cameraPreview.visibility = View.GONE
         fpsTag.visibility = View.GONE
         latestFrame?.let { view.setImageBitmap(it); view.visibility = View.VISIBLE }
         faceOverlay.fillCenter = false   // the still frame is shown fitCenter
+        findViewById<TextView>(R.id.sessionModeBtn).text = sessionTitle + " ▾"
         if (wasOn) {
             status.text = "已停止 · 相机与模型已释放"
             releaseModels()
@@ -545,7 +570,7 @@ class MainActivity : AppCompatActivity() {
             if (!cameraActive) return
             val token = generation
             val now = SystemClock.elapsedRealtime()
-            val minInterval = maxOf(analysisIntervalMs, 1000L / (if (selectedPreset == "fast") minOf(maxFps,5) else maxFps))
+            val minInterval = maxOf(analysisIntervalMs, 1000L / (if (ecoMode) minOf(maxFps, ECO_FPS) else maxFps))
             if (now - lastFrame < minInterval || uiPending) return
             val workStarted = SystemClock.elapsedRealtime()
             val dt = (now - lastFrame).coerceAtLeast(1)
@@ -661,26 +686,39 @@ class MainActivity : AppCompatActivity() {
 
 
     // ---------------- Sessions, exports and model selection ----------------
-    private fun presetName() = if (selectedPreset == "fast") "省电 · 低频观察" else "智能 · 彩色识别"
-    private fun updateModelButton() { findViewById<TextView>(R.id.modelBtn).text = if (selectedPreset == "fast") "省电 ▾" else "智能 ▾" }
-    private fun chooseModel() {
-        AlertDialog.Builder(this).setTitle("识别模式")
-            .setSingleChoiceItems(arrayOf("智能 · 优先识别效果", "省电 · 轻量模型，每秒最多 5 次"), if (selectedPreset == "fast") 1 else 0) { dialog, which ->
-                stopCamera()
-                releaseModels()
-                selectedPreset = if (which == 1) "fast" else "balanced"
-                prefs.edit().putString("preset_v31", selectedPreset).apply()
-                cfg = ModelConfig.load(this, selectedPreset)
-                emoColors = IntArray(EmotionArt.N) { EmotionArt.COLORS[it] }
-                modelInfo = presetName() + " · ${EmotionArt.N} 类"
-                buildBars(); resetResults(); updateModelButton()
-                status.text = "已切换"
-                dialog.dismiss()
-            }.setNegativeButton("取消", null).show()
+    private fun presetName() = if (ecoMode) "极速模型 · 省电" else "极速模型"
+    private fun updateModelButton() { findViewById<TextView>(R.id.modelBtn).text = if (ecoMode) "省电" else "极速" }
+    /** Same model either way; power saving only lowers how often the model runs. */
+    private fun toggleEco() {
+        setEco(!ecoMode)
+        status.text = if (ecoMode) "已开启省电 · 同一模型，每秒最多识别 $ECO_FPS 次" else "已切回极速 · 每秒最多识别 $maxFps 次"
+    }
+    private fun setEco(on: Boolean) {
+        ecoMode = on
+        prefs.edit().putBoolean("eco_v32", on).apply()
+        modelInfo = presetName() + " · ${EmotionArt.N} 类"
+        updateModelButton()
+    }
+    private fun setKeepAwake(on: Boolean) {
+        if (on && keepAwake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+    /** Clear guidance when the camera permission is refused, with a direct way to the system setting. */
+    private fun explainCameraPermission() {
+        if (shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) return
+        AlertDialog.Builder(this).setTitle("需要相机权限")
+            .setMessage("实时识别需要使用相机。画面只在本机处理，不会上传。\n\n可以在系统设置 › 权限中开启相机；也可以继续用“照片”识别图片。")
+            .setPositiveButton("去设置") { _, _ ->
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+                } catch (_: Exception) { status.text = "请在系统设置中开启相机权限" }
+            }
+            .setNegativeButton("稍后", null).show()
     }
     private fun beginSession(mode: String) {
         generation++
-        sessionLog = SessionLog(mode, presetName(), SystemClock.elapsedRealtime()).apply { title=sessionTitle }
+        sessionStartedAt = SystemClock.elapsedRealtime()
+        sessionLog = SessionLog(mode, presetName(), sessionStartedAt).apply { title=sessionTitle }
         timerHandler.removeCallbacks(timerTick)
         deadline=if(mode=="camera" && sessionLimit>0) SystemClock.elapsedRealtime()+sessionLimit*1000L else 0L
         if(mode=="camera")timerHandler.postDelayed(timerTick,1000)
@@ -698,8 +736,12 @@ class MainActivity : AppCompatActivity() {
             else "有效采样 " + s.n + " 次  ·  观察 " + "%.1f".format(Locale.ROOT,s.duration) + " 秒\n平均得分 " +
                 "%.0f%%".format(Locale.ROOT,s.confidence*100) + "  ·  预测稳定度 " +
                 (s.stability?.let { "%.0f%%".format(Locale.ROOT,it*100) } ?: "—") + "  ·  标签切换 " +
-                (s.flipsPerMin?.let { "%.1f 次/分".format(Locale.ROOT,it) } ?: "—") + "\n\n" + sessionLog!!.narrative()
+                (s.flipsPerMin?.let { "%.1f 次/分".format(Locale.ROOT,it) } ?: "—") + "\n" + topShares(s) + "\n\n" + sessionLog!!.narrative()
     }
+    /** 本次各表情显示占比前三，帮助快速了解这一程。 */
+    private fun topShares(s: SessionLog.Summary): String =
+        "表情占比  " + (0 until EmotionArt.N).sortedByDescending { s.shares[it] }.take(3).filter { s.shares[it] > 0f }
+            .joinToString("  ·  ") { EmotionArt.ZH[it] + " " + (s.shares[it] * 100).roundToInt() + "%" }
     private fun finishSession() {
         val original = sessionLog ?: return
         if (reportFolder != null || original.summary().n == 0) return
@@ -827,13 +869,23 @@ class MainActivity : AppCompatActivity() {
         val smoothGroup = group(SMOOTH_NAMES, smoothIndex); box.addView(smoothGroup)
         val multi = android.widget.CheckBox(this).apply { text = "多人识别 · 最多 3 人"; isChecked = multiFace }
         box.addView(title("人脸")); box.addView(multi)
+        val eco = android.widget.CheckBox(this).apply { text = "省电模式 · 同一模型，每秒最多识别 $ECO_FPS 次"; isChecked = ecoMode }
+        val awake = android.widget.CheckBox(this).apply { text = "识别时保持屏幕常亮"; isChecked = keepAwake }
+        box.addView(title("耗电与屏幕")); box.addView(eco); box.addView(awake)
+        box.addView(TextView(this).apply {
+            text = "模型：${cfg.name}（极速，唯一）· 仅在本机运行"; textSize = 12f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.label_secondary)); setPadding(0, (14*dp).toInt(), 0, (6*dp).toInt())
+        })
         AlertDialog.Builder(this).setTitle("设置").setView(android.widget.ScrollView(this).apply { addView(box) })
             .setPositiveButton("保存") { _, _ ->
                 maxFps = FPS_CHOICES[(fpsGroup.checkedRadioButtonId - 1000).coerceIn(0, 2)]
                 smoothIndex = (smoothGroup.checkedRadioButtonId - 1000).coerceIn(0, 2)
                 val newAccel = "cpu"
                 multiFace = multi.isChecked
-                prefs.edit().putInt("fps", maxFps).putInt("smooth", smoothIndex).putBoolean("multi", multiFace).putString("accel", newAccel).apply()
+                keepAwake = awake.isChecked
+                setEco(eco.isChecked)
+                setKeepAwake(cameraActive)
+                prefs.edit().putBoolean("keep_awake", keepAwake).putInt("fps", maxFps).putInt("smooth", smoothIndex).putBoolean("multi", multiFace).putString("accel", newAccel).apply()
                 val reload = newAccel != accel
                 accel = newAccel
                 worker.execute { stabilizers.clear(); if (reload) { classifier?.close(); classifier = null } }
@@ -903,6 +955,7 @@ class MainActivity : AppCompatActivity() {
         if (cameraActive) finishSession()
         cameraActive = false
         cameraProvider?.unbindAll()
+        setKeepAwake(false)
         releaseModels()
         super.onPause()
     }

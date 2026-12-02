@@ -1,10 +1,17 @@
-# 灵犀EmoNexus 3.1
+# 灵犀EmoNexus 3.2
 
 端侧七类表情识别与观察手记，支持 Android、Windows 和网页。
 
-[下载 3.1](https://github.com/Benjamin-yy/facial-expression-recognition/releases/tag/v3.1) · [历史版本](https://github.com/Benjamin-yy/facial-expression-recognition/releases) · [使用说明](apps/v31/USAGE.md)
+[下载 3.2](https://github.com/Benjamin-yy/facial-expression-recognition/releases/tag/v3.2) · [历史版本](https://github.com/Benjamin-yy/facial-expression-recognition/releases) · [使用说明](apps/v32/USAGE.md)
 
-## 3.1 修订
+## 3.2 更新
+
+- 只保留一个模型：3.1 的极速模型 EmotiEffLib MobileFaceNet（112px，SHA-256 `32bb1c72…a3f07c`），与 3.1 逐字节相同，未训练、校准、量化或更换；移除 MobileViT 与“智能／省电”模型切换。
+- “省电”改为频率开关：同一模型，每秒最多识别 5 次。
+- 识别时保持屏幕常亮、观察计时（已用／剩余）、“表情占比”前三名、更清晰的首屏与相机权限引导、网页 CSV 导出。
+- 3.1 的界面、报告、历史、导出与安卓稳定配置全部保留。详见 [3.2 发布说明](apps/v32/RELEASE_NOTES.md)。
+
+## 3.1 修订（历史）
 
 - 使用 EmotiEffLib 官方仓库发布、Apache-2.0 许可覆盖的外部预训练 ONNX 模型；未训练或拟合新模型。保留上游许可、固定提交、原权重摘要和转换说明。
 - 智能模式依据选型演员上的宏 F1 优先选择模型，省电模式使用轻量模型并限制到每秒最多五次。相同权重只存储一份；模式由用户明确选择。

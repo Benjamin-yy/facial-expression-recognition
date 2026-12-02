@@ -104,7 +104,7 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
     fun json(): String {
         val s = summary()
         fun arr(p: FloatArray) = JSONArray(p.map { it.toDouble() })
-        return JSONObject().put("version", "3.1").put("title", title).put("markers", JSONArray(markers.map { JSONObject().put("t",it.t).put("label",it.label) })).put("started", started).put("mode", mode).put("model", model)
+        return JSONObject().put("version", "3.2").put("title", title).put("markers", JSONArray(markers.map { JSONObject().put("t",it.t).put("label",it.label) })).put("started", started).put("mode", mode).put("model", model)
             .put("classes", JSONArray(EmotionArt.CLASSES)).put("samples", s.n).put("duration", s.duration)
             .put("mean_probabilities", arr(s.means)).put("label_shares", arr(s.shares))
             .put("mean_confidence", s.confidence).put("switches", s.switches).put("label_switches", s.labelSwitches)

@@ -51,7 +51,7 @@ class ModelConfig(
             return FloatArray(a.length()) { a.getDouble(it).toFloat() }
         }
 
-        fun load(ctx: Context, preset: String = "balanced"): ModelConfig {
+        fun load(ctx: Context, preset: String = "fast"): ModelConfig {
             val o = JSONObject(ctx.assets.open("model/$preset/config.json").bufferedReader(Charsets.UTF_8).use { it.readText() })
             val inputs = mutableListOf<Pair<String, Int>>()
             val arr = o.optJSONArray("inputs")
@@ -90,7 +90,7 @@ class ModelConfig(
 }
 
 /** ONNX Runtime 表情分类器。只在同一个后台线程里使用；不用时 close() 释放内存。 */
-class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String = "cpu") : AutoCloseable {
+class EmotionClassifier(ctx: Context, preset: String = "fast", accel: String = "cpu") : AutoCloseable {
     val cfg = ModelConfig.load(ctx, preset)
     private val env = OrtEnvironment.getEnvironment()
     private var session: OrtSession?
@@ -158,7 +158,8 @@ class EmotionClassifier(ctx: Context, preset: String = "balanced", accel: String
             stamp.writeText(want)
         }
         // Remove only obsolete bundled-model copies; user reports and custom files are untouched.
-        for (old in listOf("model_cmnet-affectnet7_emotion.onnx", "model_lowres_emotion.onnx")) {
+        // 3.2 ships one model only: drop the private copy of the retired 3.1 balanced (MobileViT) model.
+        for (old in listOf("model_cmnet-affectnet7_emotion.onnx", "model_lowres_emotion.onnx", "model_models_mobilevit_emotion.onnx")) {
             File(ctx.filesDir,old).delete(); File(ctx.filesDir,old+".stamp").delete()
         }
         return dst

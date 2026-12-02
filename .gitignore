@@ -11,3 +11,4 @@ apps/android/app/src/main/assets/model/
 apps/windows/build/
 apps/windows/dist/
 apps/windows/*.spec
+apps/v32/model/

@@ -20,7 +20,11 @@ class ModelRuntimeTest {
         val allFixtures=JSONObject(context.assets.open("model/native-fixtures.json").bufferedReader().use { it.readText() })
         val image=Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888)
         val box=RectF(32f,32f,96f,96f)
-        for (preset in listOf("balanced","fast")) for (accelerator in listOf("cpu","xnnpack")) {
+        // 3.2 ships exactly one model: the 3.1 fast MobileFaceNet file.
+        assertArrayEquals(arrayOf("mbf"),context.assets.list("model/models"))
+        assertFalse(context.assets.list("model")!!.contains("balanced"))
+        assertEquals("32bb1c7293e407c8814adbdf3557eb88587afefd2f5128f0c433405fa8a3f07c",ModelConfig.load(context,"fast").sha256)
+        for (preset in listOf("fast")) for (accelerator in listOf("cpu","xnnpack")) {
             val fixtures=allFixtures.getJSONArray(preset)
             EmotionClassifier(context,preset,accelerator).use { model ->
                 assertEquals("CPU",model.provider)

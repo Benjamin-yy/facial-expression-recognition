@@ -5,18 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>灵犀 EmoNexus</title>
 <meta name="description" content="灵犀EmoNexus：实时七类表情识别、观察手记与情绪变化回看。" />
-<link rel="icon" href="favicon.ico?v=31" sizes="any" />
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=31" />
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=31" />
+<link rel="icon" href="favicon.ico?v=32" sizes="any" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=32" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=32" />
 <meta name="theme-color" content="#F4F5FB" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#12131C" media="(prefers-color-scheme: dark)" />
-<link rel="stylesheet" href="style.css?v=31" />
+<link rel="stylesheet" href="style.css?v=32" />
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img src="icon-192.png?v=31" alt="" width="34" height="34" /><div><b>灵犀</b><span>EmoNexus</span></div></div>
+  <div class="brand"><img src="icon-192.png?v=32" alt="" width="34" height="34" /><div><b>灵犀</b><span>EmoNexus</span></div></div>
   <div class="actions">
-    <div class="seg" id="presetSeg"><button data-p="balanced" class="on">智能</button><button data-p="fast">省电</button></div>
+    <div class="seg" id="presetSeg" title="同一模型：省电只降低识别频率"><button data-p="fast" class="on">极速</button><button data-p="eco">省电</button></div>
     <button class="icon" id="historyBtn" title="历史记录">⟲</button>
     <button class="icon" id="settingsBtn" title="设置">⚙</button>
     <button class="icon" id="themeBtn" title="深色 / 浅色">◐</button>
@@ -25,12 +25,12 @@
 
 <main class="layout">
   <section class="stage-col">
-    <div class="observation"><select id="sessionMode" aria-label="观察方式"><option value="0">日常观察</option><option value="30">专注片刻 · 30 秒</option><option value="60">演讲练习 · 60 秒</option><option value="180">深度观察 · 3 分钟</option></select><button id="markBtn">＋ 标记</button></div>
+    <div class="observation"><select id="sessionMode" aria-label="观察方式"><option value="0">日常观察</option><option value="30">专注片刻 · 30 秒</option><option value="60">演讲练习 · 60 秒</option><option value="180">深度观察 · 3 分钟</option></select><span class="timer" id="timer" hidden></span><button id="markBtn">＋ 标记</button></div>
 <div class="stage" id="stage">
       <video id="video" playsinline muted></video>
       <img id="still" alt="" hidden />
       <canvas id="overlay"></canvas>
-      <div class="placeholder" id="placeholder"><div class="ph-icon">◉</div><p>开启摄像头，记录此刻</p></div>
+      <div class="placeholder" id="placeholder"><div class="ph-icon">◉</div><p>开启摄像头，记录此刻</p><small>也可以“选择照片”识别一张图片 · 画面只在本机处理，不会上传</small></div>
       <span class="fps" id="fps" hidden></span>
     </div>
     <div class="result" id="result">
@@ -53,15 +53,15 @@
     <div class="tabs" id="tabs"><button data-t="live" class="on">实时</button><button data-t="timeline">时间轴</button><button data-t="portrait">画像</button></div>
     <div class="card tab" id="tab-live"><h3>表情分布</h3><ul class="bars" id="bars"></ul><p class="meta" id="meta"></p></div>
     <div class="card tab" id="tab-timeline" hidden><h3>实时情绪时间轴</h3><p class="hint">最近 90 秒 · 色条为显示标签，曲线为其概率</p><canvas id="timeline" height="220"></canvas><div class="legend" id="legend"></div></div>
-    <div class="card tab" id="tab-portrait" hidden><h3>本次情绪画像</h3><canvas id="radar" height="260"></canvas><p class="metrics" id="metrics">暂无记录</p></div>
+    <div class="card tab" id="tab-portrait" hidden><h3>本次情绪画像</h3><canvas id="radar" height="260"></canvas><p class="metrics" id="metrics">暂无记录</p><div class="export-row"><button id="csvBtn">导出时间轴 CSV</button></div></div>
   </aside>
 </main>
 
 <section class="downloads card">
-  <h3>本地应用 3.1（更快、可离线）</h3>
+  <h3>本地应用 3.2（单一极速模型、可离线）</h3>
   <div class="dl">
-    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.1/EmoNexus-Windows-x64.zip?v=31">Windows 版 · ZIP</a>
-    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.1/EmoNexus-Android.apk?v=31">Android 版 · APK</a>
+    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.2/EmoNexus-Windows-x64.zip?v=32">Windows 版 · ZIP</a>
+    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.2/EmoNexus-Android.apk?v=32">Android 版 · APK</a>
     <a class="dl-more" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases" target="_blank" rel="noopener">全部版本</a>
   </div>
 </section>
@@ -74,6 +74,9 @@
     <label>最高帧率 <select id="setFps"><option>10</option><option selected>15</option><option>20</option><option>30</option></select></label>
     <label>平滑程度 <select id="setSmooth"><option value="0.6">灵敏</option><option value="1" selected>标准</option><option value="1.6">平稳</option></select></label>
     <label class="row">多人识别（最多 3 人） <input type="checkbox" id="setMulti" /></label>
+    <label class="row">省电（同一模型，每秒最多 5 次） <input type="checkbox" id="setEco" /></label>
+    <label class="row">识别时保持屏幕常亮 <input type="checkbox" id="setAwake" checked /></label>
+    <p class="hint" id="modelInfo">模型：EmotiEffLib MobileFaceNet（极速，唯一）· 仅在本机运行</p>
     
     <menu><button value="ok" class="primary">完成</button></menu>
   </form>
@@ -87,11 +90,11 @@
   </form>
 </dialog>
 
-<footer>© Benjamin-yy · 灵犀 EmoNexus 3.1</footer>
+<footer>© Benjamin-yy · 灵犀 EmoNexus 3.2</footer>
 
 <link rel="preload" href="vendor/ort/ort-wasm-simd-threaded.wasm" as="fetch" type="application/wasm" crossorigin />
 <script src="coi-serviceworker.min.js"></script>
 <script src="vendor/ort/ort.wasm.min.js"></script>
-<script type="module" src="app.js?v=31"></script>
+<script type="module" src="app.js?v=32"></script>
 </body>
 </html>

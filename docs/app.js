@@ -1,4 +1,4 @@
-// 灵犀 EmoNexus 3.1 · web. Same model files, preprocessing and label rules as the Windows / Android apps.
+// 灵犀 EmoNexus 3.2 · web. One model (the 3.1 fast MobileFaceNet). Same model file, preprocessing and label rules as the Windows / Android apps.
 import { FaceDetector, FilesetResolver } from "./vendor/mediapipe/vision_bundle.mjs";
 
 const CLASSES = ["anger", "disgust", "fear", "happiness", "sadness", "surprise", "neutral"];
@@ -6,7 +6,9 @@ const ZH = ["生气", "厌恶", "恐惧", "开心", "悲伤", "惊讶", "平静"
 const EMOJI = ["😠", "🤢", "😨", "😊", "😢", "😮", "😐"];
 const COLORS = ["#e5737a", "#72ad86", "#9d86c6", "#eeb44f", "#6f97cc", "#ef9a6b", "#9aa3b5"];
 const N = CLASSES.length, NEUTRAL = 6;
-const MODEL_V = "31";
+const MODEL_V = "32";
+const PRESET = "fast";   // 3.2 ships exactly one model
+const ECO_FPS = 5;       // power saving: same model, lower inference frequency
 
 const $ = (id) => document.getElementById(id);
 const video = $("video"), still = $("still"), overlay = $("overlay"), octx = overlay.getContext("2d");
@@ -14,8 +16,9 @@ const stage = $("stage"), statusEl = $("status");
 const crop = document.createElement("canvas"), cctx = crop.getContext("2d", { willReadFrequently: true });
 
 let epoch=0;
-let detector, session, cfg, stream, facing = "user", running = false, busy = false, preset = localStorage.getItem("emx-preset-v30") || "balanced";
-let settings = Object.assign({ fps: 15, smooth: 1, multi: false }, JSON.parse(localStorage.getItem("emx-settings") || "{}"));
+let detector, session, cfg, stream, facing = "user", running = false, busy = false, wakeLock = null;
+let settings = Object.assign({ fps: 15, smooth: 1, multi: false, awake: true,
+  eco: localStorage.getItem("emx-preset-v30") === "fast" }, JSON.parse(localStorage.getItem("emx-settings") || "{}"));
 let log = null, stabs = [], lastFaces = [], current = null, lastRun = 0, fps = 0, lastT = 0, lastView = { faces: [] };
 
 // ---------------------------------------------------------------- stabiliser (EMA + vote + hysteresis + gate)
@@ -116,7 +119,7 @@ async function fetchWithProgress(url, onp) {
   const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out;
 }
 
-async function loadModel(p) {
+async function loadModel(p = PRESET) {
   if (session) { try { await session.release(); } catch (e) {} session = null; }
   cfg = await fetch(`model/v31/${p}/config.json?v=${MODEL_V}`).then((r) => r.json());
   if(JSON.stringify(cfg.classes)!==JSON.stringify(CLASSES))throw new Error("Seven-class contract required");
@@ -132,19 +135,27 @@ async function loadModel(p) {
   if(scores.length!==7||Math.abs(scores.reduce((a,b)=>a+b,0)-1)>.001)throw new Error("Seven-class output mismatch");
   Object.values(warmFeeds).forEach(t=>t.dispose?.());Object.values(warm).forEach(t=>t.dispose?.());
   stabs = [newStab(), newStab(), newStab()];
-  document.querySelectorAll("#presetSeg button").forEach((b) => b.classList.toggle("on", b.dataset.p === p));
+  paintEco();
+}
+function paintEco() { document.querySelectorAll("#presetSeg button").forEach((b) => b.classList.toggle("on", (b.dataset.p === "eco") === !!settings.eco)); }
+function saveSettings() { localStorage.setItem("emx-settings", JSON.stringify(settings)); }
+async function keepAwake(on) {
+  try {
+    if (on && settings.awake && "wakeLock" in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => (wakeLock = null)); }
+    else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { wakeLock = null; }
 }
 
 async function init() {
   try {
     ort.env.wasm.wasmPaths = new URL("vendor/ort/", location.href).href;
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
-    await loadModel(preset);
+    await loadModel();
     const vision = await FilesetResolver.forVisionTasks(new URL("vendor/mediapipe/wasm", location.href).href);
     const mk = async (delegate) => FaceDetector.createFromOptions(vision, { baseOptions: { modelAssetPath: "model/blaze_face_short_range.tflite", delegate }, runningMode: "IMAGE", minDetectionConfidence: 0.5 });
     try { if (new URLSearchParams(location.search).has("cpu")) throw 0; detector = await mk("GPU"); } catch (e) { detector = await mk("CPU"); }
     $("head").textContent = "准备就绪"; $("sub").textContent = "开启摄像头实时识别，或选择一张照片";
-    $("startBtn").disabled = false; status("模型已在本机加载 · " + cfg.name);
+    $("startBtn").disabled = false; status("模型已在本机加载 · " + cfg.name + "（极速）");
   } catch (e) { console.error(e); $("head").textContent = "模型加载失败"; status(e.message); }
 }
 
@@ -252,8 +263,13 @@ function drawRadar(target, size) {
   g.beginPath(); for (let i = 0; i <= N; i++) { const [x, y] = pt(i % N, R * Math.max(0.015, means[i % N])); i ? g.lineTo(x, y) : g.moveTo(x, y); }
   g.fillStyle = "rgba(99,102,217,.3)"; g.fill(); g.strokeStyle = target ? "#6366d9" : css("--accent"); g.lineWidth = 2.5; g.stroke(); g.textAlign = "start";
   if (!target) {
-    $("metrics").textContent = s && s.n ? `有效采样 ${s.n} · 时长 ${s.duration.toFixed(0)} 秒 · 平均得分 ${Math.round(s.conf * 100)}%\n预测稳定度 ${s.stability != null ? Math.round(s.stability * 100) + "%" : "样本不足"} · 标签切换 ${s.flipsPerMin != null ? s.flipsPerMin.toFixed(1) + " 次/分" : "样本不足"}\n\n${log.narrative()}` : "暂无记录";
+    $("metrics").textContent = s && s.n ? `有效采样 ${s.n} · 时长 ${s.duration.toFixed(0)} 秒 · 平均得分 ${Math.round(s.conf * 100)}%\n预测稳定度 ${s.stability != null ? Math.round(s.stability * 100) + "%" : "样本不足"} · 标签切换 ${s.flipsPerMin != null ? s.flipsPerMin.toFixed(1) + " 次/分" : "样本不足"}\n${topShares(s)}\n\n${log.narrative()}` : "暂无记录";
   }
+}
+
+function topShares(s) {
+  return "表情占比 " + [...s.shares.keys()].sort((a, b) => s.shares[b] - s.shares[a]).slice(0, 3).filter((i) => s.shares[i] > 0)
+    .map((i) => `${ZH[i]} ${Math.round(s.shares[i] * 100)}%`).join(" · ");
 }
 
 // ---------------------------------------------------------------- camera loop
@@ -261,23 +277,27 @@ async function startCamera() {
   epoch++;
   if (stream) stream.getTracks().forEach((t) => t.stop());
   try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); }
-  catch (e) { status("无法打开摄像头：" + e.message + ""); return; }
+  catch (e) {
+    status(e && e.name === "NotAllowedError" ? "相机权限未开启：请在浏览器地址栏的网站设置中允许使用相机，或选择照片识别" : "无法打开摄像头：" + e.message);
+    $("head").textContent = "需要相机权限"; $("sub").textContent = "画面只在本机处理，不会上传"; return; }
   video.srcObject = stream; await video.play(); video.hidden = false; still.hidden = true;
   $("placeholder").style.display = "none"; stage.classList.toggle("mirror", facing === "user");
   $("switchBtn").disabled = false; $("startBtn").textContent = "停止"; $("startBtn").className = "stop";
-  stabs.forEach((s) => s.reset()); log = new SessionLog("camera"); $("fps").hidden = false;
+  stabs.forEach((s) => s.reset()); log = new SessionLog("camera"); $("fps").hidden = false; $("timer").hidden = false;
+  video.style.opacity = 0; requestAnimationFrame(() => (video.style.opacity = 1)); keepAwake(true);
+  status(settings.eco ? "识别中 · 省电" : "识别中");
   if (!running) { running = true; requestAnimationFrame(loop); }
 }
 function stopCamera() {
   const was = running; running = false; epoch++;
   if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null;
-  $("startBtn").textContent = "开启摄像头"; $("startBtn").className = "primary"; $("switchBtn").disabled = true; $("fps").hidden = true;
+  $("startBtn").textContent = "开启摄像头"; $("startBtn").className = "primary"; $("switchBtn").disabled = true; $("fps").hidden = true; $("timer").hidden = true; keepAwake(false);
   if (was) { saveHistory(); status("已停止"); }
 }
 async function loop() {
   if (!running) return;
   const now = performance.now();
-  if (!busy && video.readyState >= 2 && now - lastRun >= 1000 / Math.min(settings.fps,preset==="fast"?5:settings.fps)) {
+  if (!busy && video.readyState >= 2 && now - lastRun >= 1000 / (settings.eco ? Math.min(settings.fps, ECO_FPS) : settings.fps)) {
     busy = true; lastRun = now; const token=epoch;
     try {
       const W = video.videoWidth, H = video.videoHeight, t0 = performance.now();
@@ -343,7 +363,7 @@ function snapshot() {
   status("截图已下载（带水印）");
 }
 let templatePromise=fetch("report.html").then(r=>{if(!r.ok)throw new Error("报告模板未就绪");return r.text()});
-function payload(){return {version:"3.1",classes:CLASSES,started:log.started.toISOString(),mode:log.mode,model:cfg.name,title:log.title,markers:log.markers,timeline:log.samples,summary:log.summary()}}
+function payload(){return {version:"3.2",classes:CLASSES,started:log.started.toISOString(),mode:log.mode,model:cfg.name,title:log.title,markers:log.markers,timeline:log.samples,summary:log.summary()}}
 async function reportHtml(data=payload()){return (await templatePromise).replace("__PAYLOAD__",JSON.stringify(data).replace(/<\//g,"<\\/"))}
 async function openReport(){
   if(running)stopCamera();if(!log?.summary().n){status("暂无记录");return}
@@ -369,16 +389,24 @@ $("historyBtn").onclick=async()=>{
   }
 };
 $("clearHistory").onclick = async () => {let db=await historyDB();let tx=db.transaction("sessions","readwrite");tx.objectStore("sessions").clear();tx.oncomplete=()=>db.close()};
-$("settingsBtn").onclick = () => { $("setFps").value = settings.fps; $("setSmooth").value = settings.smooth; $("setMulti").checked = settings.multi; $("settings").showModal(); };
+$("settingsBtn").onclick = () => { $("setFps").value = settings.fps; $("setSmooth").value = settings.smooth; $("setMulti").checked = settings.multi;
+  $("setEco").checked = !!settings.eco; $("setAwake").checked = settings.awake !== false; $("settings").showModal(); };
 $("settings").addEventListener("close", () => {
-  settings = { fps: +$("setFps").value, smooth: +$("setSmooth").value, multi: $("setMulti").checked };
-  localStorage.setItem("emx-settings", JSON.stringify(settings)); stabs = [newStab(), newStab(), newStab()]; status("设置已保存");
+  settings = { fps: +$("setFps").value, smooth: +$("setSmooth").value, multi: $("setMulti").checked, eco: $("setEco").checked, awake: $("setAwake").checked };
+  saveSettings(); paintEco(); keepAwake(running); stabs = [newStab(), newStab(), newStab()]; status("设置已保存");
 });
-document.querySelectorAll("#presetSeg button").forEach((b) => (b.onclick = async () => {
-  if (b.dataset.p === preset || !detector) return; const was = running; stopCamera();
-  preset = b.dataset.p; localStorage.setItem("emx-preset-v30", preset); await loadModel(preset);
-  $("head").textContent = "准备就绪"; status("已切换：" + cfg.name); if (was) startCamera();
+// Same model either way: 省电 only lowers how often it runs, so switching never reloads anything.
+document.querySelectorAll("#presetSeg button").forEach((b) => (b.onclick = () => {
+  settings.eco = b.dataset.p === "eco"; saveSettings(); paintEco();
+  status(settings.eco ? `已开启省电 · 同一模型，每秒最多识别 ${ECO_FPS} 次` : `极速 · 每秒最多识别 ${settings.fps} 次`);
 }));
+function exportCsv() {
+  if (!log?.summary().n) { status("暂无记录"); return; }
+  const rows = ["seconds,label," + CLASSES.join(",")].concat(log.samples.map((x) => x.t.toFixed(2) + "," + (x.p ? CLASSES[x.k] : "") + "," + (x.p ? x.p.map((v) => v.toFixed(5)).join(",") : ",".repeat(N - 1))));
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.join("\r\n")], { type: "text/csv" }));
+  a.download = "EmoNexus-timeline-" + Date.now() + ".csv"; a.click(); status("时间轴 CSV 已导出");
+}
+$("csvBtn").onclick = exportCsv;
 $("startBtn").onclick = () => (running ? stopCamera() : startCamera());
 $("switchBtn").onclick = () => { facing = facing === "user" ? "environment" : "user"; startCamera(); };
 $("fileInput").onchange = (e) => e.target.files[0] && runOnImage(e.target.files[0]);
@@ -388,5 +416,7 @@ addEventListener("resize", () => { drawTimeline(); drawRadar(); });
 init();
 
 $("markBtn").onclick=()=>{if(!log?.samples.length)return;log.markers.push({t:log.samples.at(-1).t,label:"关键时刻"});status("已标记 · "+log.markers.length)};
-setInterval(()=>{if(!running||!log)return;let n=+$("sessionMode").value;if(n&&performance.now()-log.t0>=n*1000){stopCamera();status("观察完成")}},500);
+setInterval(()=>{if(!running||!log)return;let n=+$("sessionMode").value,el=(performance.now()-log.t0)/1000;
+  $("timer").textContent=n?`剩余 ${Math.max(0,Math.ceil(n-el))}s`:`${Math.floor(el/60)}:${String(Math.floor(el%60)).padStart(2,"0")}`;
+  if(n&&el>=n){stopCamera();status("观察完成")}},500);
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&running)stopCamera()});

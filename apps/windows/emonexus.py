@@ -1,4 +1,4 @@
-"""灵犀 EmoNexus 2.2 · Windows
+"""灵犀 EmoNexus 3.2 · Windows (one model: the 3.1 fast MobileFaceNet)
 
 Large camera view (results never cover it: only a thin face box and a tiny tag), stabilised labels with a
 confidence gate and a 平静 state, live timeline, 7-axis portrait, Chinese summary, watermarked snapshots in
@@ -24,7 +24,9 @@ from PIL import Image, ImageDraw, ImageFont, ImageTk
 import fer_core
 from emotion_session import (CLASSES, COLORS, EMOJI, N, NEUTRAL, ZH, EmotionSession, Stabilizer, friendly, headline)
 
-VERSION = "3.1"
+VERSION = "3.2"
+MODEL_PRESET = "fast"   # 3.2 ships exactly one model
+ECO_FPS = 5            # power saving: same model, lower inference frequency
 FONT = "Microsoft YaHei UI"
 THEMES = {
     "light": dict(bg="#f5f5f7", card="#ffffff", card2="#eceefa", ink="#262b45", muted="#7f86a0", line="#e3e5f0",
@@ -47,10 +49,22 @@ def res_path(*p):
 
 def model_root():
     here = app_dir()
-    for folder in [here / "model", here.parent / "v31" / "model"]:
-        if (folder / "balanced" / "config.json").is_file():
+    for folder in [here / "model", here.parent / "v32" / "model"]:
+        if (folder / MODEL_PRESET / "config.json").is_file():
             return folder
     raise FileNotFoundError("缺少 model 文件夹，请完整解压安装包")
+
+
+def keep_display_awake(on):
+    """Keep the screen on while recognising (Windows only); always safe to call."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        flags = 0x80000000 | (0x00000002 | 0x00000001 if on else 0)  # ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED
+        ctypes.windll.kernel32.SetThreadExecutionState(flags)
+    except Exception:
+        pass
 
 
 def documents_root():
@@ -150,14 +164,17 @@ class PillButton(tk.Canvas):
 class App:
     def __init__(self, root):
         self.root = root
-        self.settings = dict(preset="balanced", camera=0, fps=15, smooth="标准", multi=False, theme="system")
+        self.settings = dict(camera=0, fps=15, smooth="标准", multi=False, theme="system", keep_awake=True)
         try:
             self.settings.update(json.loads(settings_path().read_text(encoding="utf-8")))
         except Exception:
             pass
+        # 3.1 users who chose 省电 keep low-frequency recognition; the model itself is always the fast one now.
+        if "eco" not in self.settings:
+            self.settings["eco"] = self.settings.get("preset") == "fast"
+        self.settings.pop("preset", None)
         self.model = self.detector = None
-        self.model_dir = str(model_root() / self.settings["preset"])
-        self.custom_dir = None
+        self.model_dir = str(model_root() / MODEL_PRESET)
         self.cfg = json.loads((Path(self.model_dir) / "config.json").read_text(encoding="utf-8"))
         self.lock = threading.Lock()
         self.thread = None
@@ -246,10 +263,10 @@ class App:
         seg = tk.Frame(header, bg=c["card2"])
         seg.pack(side="right", padx=8)
         self.seg_buttons = {}
-        for key, label in (("balanced", "智能"), ("fast", "省电")):
+        for key, label in ((False, "极速"), (True, "省电")):
             b = tk.Label(seg, text=label, font=(FONT, 10), padx=14, pady=5, cursor="hand2")
             b.pack(side="left", padx=2, pady=2)
-            b.bind("<Button-1>", lambda e, k=key: self.change_preset(k))
+            b.bind("<Button-1>", lambda e, k=key: self.set_eco(k))
             self.seg_buttons[key] = b
         self.paint_segments()
 
@@ -354,7 +371,7 @@ class App:
     def paint_segments(self):
         c = self.c
         for key, b in self.seg_buttons.items():
-            on = (self.custom_dir is None and self.settings["preset"] == key)
+            on = bool(self.settings.get("eco")) == key
             b.config(bg=c["card"] if on else c["card2"], fg=c["accent"] if on else c["muted"], font=(FONT, 10, "bold" if on else "normal"))
 
     def schedule_layout(self, event):
@@ -389,7 +406,7 @@ class App:
     # ------------------------------------------------------------------ model
     def ensure_model(self):
         if self.model is None:
-            m = fer_core.EmotionModel(self.custom_dir or self.model_dir)
+            m = fer_core.EmotionModel(self.model_dir)
             if m.classes != CLASSES:
                 m.close()
                 raise ValueError("模型类别及顺序必须为 " + "/".join(CLASSES))
@@ -406,20 +423,16 @@ class App:
     def make_stabilizer(self):
         return Stabilizer.from_config(self.cfg, SMOOTH_CHOICES.get(self.settings.get("smooth"), 1.0))
 
-    def change_preset(self, key):
-        self.stop_camera()
-        self.custom_dir = None
-        self.settings["preset"] = key
+    def set_eco(self, on):
+        """Power saving keeps the same model and only lowers how often it runs (applies immediately)."""
+        self.settings["eco"] = bool(on)
         self.save_settings()
-        self.model_dir = str(model_root() / key)
-        self.cfg = json.loads((Path(self.model_dir) / "config.json").read_text(encoding="utf-8"))
         self.paint_segments()
-        self.set_status("已切换为" + ("精度模式 · SWP-Lite++ 融合" if key == "balanced" else "极速模式 · SWP-Lite++"))
+        fps = int(self.settings.get("fps", 15))
+        self.set_status(f"已开启省电 · 同一模型，每秒最多识别 {ECO_FPS} 次" if on else f"极速 · 每秒最多识别 {fps} 次")
 
     def model_name(self):
-        if self.custom_dir:
-            return "自定义模型"
-        return "智能 · 彩色识别" if self.settings["preset"] == "balanced" else "省电 · 低频观察"
+        return "极速模型 · 省电" if self.settings.get("eco") else "极速模型"
 
     # ------------------------------------------------------------------ camera
     def toggle_camera(self):
@@ -443,6 +456,8 @@ class App:
         self.set_running_ui(True)
         self.fit_layout()
         self.set_status("正在加载模型并打开摄像头…")
+        self.session_started = time.monotonic()
+        keep_display_awake(bool(self.settings.get("keep_awake", True)))
         self.thread = threading.Thread(target=self.worker, args=(int(self.settings.get("camera", 0)),), daemon=True)
         self.thread.start()
 
@@ -454,6 +469,7 @@ class App:
             self.thread = None
         with self.lock:
             self.latest = None
+        keep_display_awake(False)
         if release:
             self.release_model()
         if hasattr(self, "btn_start"):
@@ -488,7 +504,7 @@ class App:
         fps, last = 0.0, time.perf_counter()
         try:
             while self.running:
-                period = 1.0 / (5 if self.settings["preset"] == "fast" else max(5, int(self.settings.get("fps", 15))))
+                period = 1.0 / (ECO_FPS if self.settings.get("eco") else max(5, int(self.settings.get("fps", 15))))
                 t0 = time.perf_counter()
                 ok, frame = cap.read()
                 if not ok:
@@ -558,7 +574,12 @@ class App:
             self.render_result()
         if self.running:
             left=max(0,int(self.deadline-time.monotonic()+1)) if self.deadline else None
-            self.session_badge.config(text=self.session_title+(f" · {left}s" if left is not None else ""))
+            if left is not None:
+                badge=f" · 剩余 {left}s"
+            else:
+                el=int(time.monotonic()-getattr(self,"session_started",time.monotonic()))
+                badge=f" · {el//60}:{el%60:02d}"
+            self.session_badge.config(text=self.session_title+badge)
             if self.deadline and left==0:self.stop_camera()
         self.animate_bars()
         self.root.after(30, self.ui_tick)
@@ -708,7 +729,9 @@ class App:
             stab = f'{s["stability"]:.0%}' if s["stability"] is not None else "样本不足"
             flips = f'{s["flips_per_min"]:.1f} 次/分' if s["flips_per_min"] is not None else "样本不足"
             self.metrics.config(text=f'有效采样 {s["samples"]} · 时长 {s["duration"]:.0f} 秒 · 平均得分 {s["confidence"]:.0%}\n'
-                                     f'预测稳定度 {stab} · 标签切换 {flips}\n\n{self.session.narrative()}')
+                                     f'预测稳定度 {stab} · 标签切换 {flips}\n'
+                                     f'表情占比 ' + "  ·  ".join(f"{z} {v:.0%}" for z, v in self.session.top_shares()) +
+                                     f'\n\n{self.session.narrative()}')
         else:
             self.metrics.config(text="暂无记录。开始识别后，这里会实时生成情绪画像与中文小结。")
 
@@ -893,7 +916,7 @@ class App:
 
     def open_settings(self):
         c = self.c
-        top = self.dialog("设置", 440, 470)
+        top = self.dialog("设置", 460, 560)
         body = tk.Frame(top, bg=c["card"], padx=22, pady=18)
         body.pack(fill="both", expand=True, padx=16, pady=16)
         vars_ = {}
@@ -913,27 +936,17 @@ class App:
         vars_["multi"] = tk.BooleanVar(value=bool(self.settings.get("multi")))
         row("多人识别（最多 3 人）", lambda f: tk.Checkbutton(f, variable=vars_["multi"], bg=c["card"], activebackground=c["card"], selectcolor=c["card2"]))
 
-        def use_custom():
-            folder = filedialog.askdirectory(title="选择含 emotion.onnx 和 config.json 的模型文件夹", parent=top)
-            if not folder:
-                return
-            try:
-                cfg = json.loads((Path(folder) / "config.json").read_text(encoding="utf-8"))
-                if cfg["classes"] != CLASSES:
-                    raise ValueError("类别及顺序必须为 " + "/".join(CLASSES))
-                if not (Path(folder) / cfg.get("model_file", "emotion.onnx")).is_file():
-                    raise ValueError("缺少 ONNX 文件")
-                self.stop_camera()
-                self.custom_dir, self.cfg = folder, cfg
-                self.paint_segments()
-                self.set_status("已使用自己的模型：" + folder)
-            except Exception as e:
-                messagebox.showerror("无法使用此模型", str(e), parent=top)
-        self.button(body, "使用自己的模型…", use_custom).pack(fill="x", pady=(14, 0))
+        vars_["eco"] = tk.BooleanVar(value=bool(self.settings.get("eco")))
+        row(f"省电（每秒最多 {ECO_FPS} 次）", lambda f: tk.Checkbutton(f, variable=vars_["eco"], bg=c["card"], activebackground=c["card"], selectcolor=c["card2"]))
+        vars_["keep_awake"] = tk.BooleanVar(value=bool(self.settings.get("keep_awake", True)))
+        row("识别时保持屏幕常亮", lambda f: tk.Checkbutton(f, variable=vars_["keep_awake"], bg=c["card"], activebackground=c["card"], selectcolor=c["card2"]))
+        tk.Label(body, text=f"模型：{self.cfg.get('name', '')}（极速，唯一）· 仅在本机运行", font=(FONT, 9), fg=c["muted"], bg=c["card"],
+                 anchor="w", wraplength=360, justify="left").pack(fill="x", pady=(10, 0))
         def save():
             old_theme = self.settings.get("theme")
             self.settings.update(camera=int(vars_["camera"].get()), fps=int(vars_["fps"].get()), smooth=vars_["smooth"].get(),
-                                 multi=bool(vars_["multi"].get()),
+                                 multi=bool(vars_["multi"].get()), eco=bool(vars_["eco"].get()),
+                                 keep_awake=bool(vars_["keep_awake"].get()),
                                  theme={"跟随系统": "system", "浅色": "light", "深色": "dark"}[vars_["theme"].get()])
             self.save_settings()
             top.destroy()
@@ -945,6 +958,7 @@ class App:
                     self.start_camera()
             elif self.running:
                 self.start_camera()
+            self.paint_segments()
             self.set_status("设置已保存")
         self.button(body, "保存", save, "primary").pack(fill="x", pady=(10, 0))
 
@@ -1043,7 +1057,14 @@ class App:
 def selftest(out):
     lines = []
     try:
-        for key in ["balanced", "fast"]:
+        import hashlib
+        onnx_files = sorted(p.relative_to(model_root()).as_posix() for p in model_root().rglob("*.onnx"))
+        assert onnx_files == ["models/mbf/emotion.onnx"], onnx_files
+        cfg = json.loads((model_root() / MODEL_PRESET / "config.json").read_text(encoding="utf-8"))
+        digest = hashlib.sha256((model_root() / "models/mbf/emotion.onnx").read_bytes()).hexdigest()
+        assert digest == cfg["sha256"] == "32bb1c7293e407c8814adbdf3557eb88587afefd2f5128f0c433405fa8a3f07c", digest
+        lines.append(f"SINGLE MODEL: {onnx_files[0]} sha256 {digest}")
+        for key in [MODEL_PRESET]:
             m = fer_core.EmotionModel(str(model_root() / key), prefer_gpu=False)
             img = np.empty((480,640,3),np.uint8);img[:]=(185,115,65)
             lm = [[280, 200], [360, 205], [320, 250], [290, 300], [350, 302]]
@@ -1069,9 +1090,10 @@ def selftest(out):
         assert k == CLASSES.index("sadness") and st.switches == 1
         k, state, _ = Stabilizer().single([1 / N] * N)
         assert state == "stable" and 0 <= k < 7
-        session = EmotionSession("test", "balanced")
+        session = EmotionSession("test", "极速模型")
         session.add(happy, 0, True, label=CLASSES.index("happiness"))
         session.add(sad, .5, True, label=CLASSES.index("sadness"))
+        assert [z for z, _ in session.top_shares()] == ["开心", "悲伤"]
         assert session.summary()["label_switches"] == 1 and "<html" in session.html_report() and len(session.payload()["classes"])==7
         lines.append("SELFTEST OK")
     except Exception:

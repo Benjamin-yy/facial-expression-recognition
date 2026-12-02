@@ -15,7 +15,7 @@
         <TextView android:id="@+id/modelBtn" android:layout_width="wrap_content" android:minWidth="54dp" android:layout_height="34dp"
             android:paddingStart="8dp" android:paddingEnd="8dp"
             android:layout_marginEnd="6dp" android:background="@drawable/chip_bg" android:gravity="center"
-            android:text="精度 ▾" android:textColor="@color/accent" android:textSize="13sp" android:textStyle="bold" android:clickable="true" android:focusable="true"/>
+            android:text="极速" android:contentDescription="极速 / 省电" android:textColor="@color/accent" android:textSize="13sp" android:textStyle="bold" android:clickable="true" android:focusable="true"/>
         <ImageButton android:visibility="gone" android:id="@+id/historyBtn" android:layout_width="36dp" android:layout_height="36dp" android:layout_marginEnd="4dp"
             android:background="@drawable/circle_fill" android:contentDescription="历史记录" android:padding="8dp"
             android:src="@drawable/ic_history" app:tint="@color/label_secondary"/>
@@ -57,6 +57,9 @@
                             android:contentDescription="@null" app:tint="@color/label_tertiary"/>
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp"
                             android:text="记录此刻" android:textSize="17sp" android:textColor="@color/label_secondary"/>
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                            android:gravity="center" android:lineSpacingExtra="3dp" android:paddingStart="24dp" android:paddingEnd="24dp"
+                            android:text="点「开始」实时识别，或用「照片」识别一张图片\n画面只在本机处理，不会上传" android:textSize="12sp" android:textColor="@color/label_secondary"/>
                     </LinearLayout>
                     <TextView android:id="@+id/fpsTag" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:layout_gravity="top|end" android:layout_margin="10dp" android:background="@drawable/card_glass"

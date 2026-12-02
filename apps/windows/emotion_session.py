@@ -166,6 +166,14 @@ class EmotionSession:
                             dominant=CLASSES[max(range(N), key=means.__getitem__)] if n else None)
         return self._cached
 
+    def top_shares(self, k=3):
+        """The k most shown labels with their share of valid samples, e.g. [("开心", 0.6), ...]."""
+        s = self.summary()
+        if not s["samples"]:
+            return []
+        order = sorted(range(N), key=lambda i: -s["shares"][i])[:k]
+        return [(ZH[i], s["shares"][i]) for i in order if s["shares"][i] > 0]
+
     def narrative(self):
         """Short Chinese summary of the session, worded as observations of model output."""
         s = self.summary()
@@ -184,7 +192,7 @@ class EmotionSession:
         return "".join(lines)
 
     def payload(self):
-        return dict(version="3.1", title=self.title, markers=self.markers, started=self.started, mode=self.mode, model=self.model,
+        return dict(version="3.2", title=self.title, markers=self.markers, started=self.started, mode=self.mode, model=self.model,
                     classes=CLASSES, summary=self.summary(), narrative=self.narrative(), timeline=self.samples)
 
     def mark(self, label="关键时刻"):
