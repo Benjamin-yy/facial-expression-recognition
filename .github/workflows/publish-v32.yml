@@ -1,0 +1,65 @@
+name: Publish verified EmoNexus 3.2
+on:
+  push:
+    branches: [release/v2.1]
+    paths: ['.github/workflows/publish-v32.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERIFIED_RUN: '46926692211'
+      VERIFIED_SHA: '24e8d8cfdf311269a7371977578f605a46374048'
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '24e8d8cfdf311269a7371977578f605a46374048', fetch-depth: 0}
+      - name: Require all release checks
+        run: |
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN --jq .head_sha)" = "$VERIFIED_SHA"
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN/jobs > verified-jobs.json
+          python -c "import json; jobs=json.load(open('verified-jobs.json'))['jobs']; need=['models','windows','android','web','legacy','android-runtime','review']; assert all(any(j['name']==n and j['conclusion']=='success' for j in jobs) for n in need)"
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/main --jq .object.sha)" = "$VERIFIED_SHA"
+          if gh release view v3.2 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'v3.2 already exists'; exit 1; fi
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46926692211'
+          name: v32-windows
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46926692211'
+          name: v32-android
+          path: out
+      - name: Inspect actual packaged model (single fast model, byte-identical to 3.1)
+        run: python apps/v32/inspect_packages.py out
+      - name: Verify historical downloads before publishing
+        run: python apps/v32/verify_legacy.py
+      - name: Create the v3.2 release with exactly two packages
+        run: |
+          test -s out/EmoNexus-Android.apk
+          test -s out/EmoNexus-Windows-x64.zip
+          gh release create v3.2 out/EmoNexus-Android.apk out/EmoNexus-Windows-x64.zip --target "$VERIFIED_SHA" --title '灵犀EmoNexus v3.2' --notes-file apps/v32/RELEASE_NOTES.md --latest
+          gh api repos/$GITHUB_REPOSITORY/releases/tags/v3.2 > release-final.json
+          python -c "import json; r=json.load(open('release-final.json')); a=r['assets']; assert r['name']=='灵犀EmoNexus v3.2'; assert {x['name'] for x in a}=={'EmoNexus-Android.apk','EmoNexus-Windows-x64.zip'}; print('RELEASE_ASSETS_VERIFIED',[(x['name'],x['size']) for x in a])"
+      - name: Download and verify the published packages
+        run: |
+          gh release download v3.2 -R "$GITHUB_REPOSITORY" -D verified-downloads
+          python - <<'PY'
+          import hashlib,pathlib
+          for name in ['EmoNexus-Android.apk','EmoNexus-Windows-x64.zip']:
+              expected=hashlib.sha256(pathlib.Path('out',name).read_bytes()).hexdigest()
+              actual=hashlib.sha256(pathlib.Path('verified-downloads',name).read_bytes()).hexdigest()
+              assert actual==expected
+              print('NEW_RELEASE_DOWNLOAD_VERIFIED',name,actual)
+          PY
+      - name: Verify historical downloads after publishing
+        run: |
+          mkdir legacy-postcheck
+          cd legacy-postcheck
+          python "$GITHUB_WORKSPACE/apps/v32/verify_legacy.py"
