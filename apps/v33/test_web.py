@@ -63,7 +63,7 @@ with sync_playwright() as p:
     page.screenshot(path=str(OUT/'web-settings.png'))
     page.locator('#setFps').select_option('10')
     page.locator('#settings button.primary').click()
-    assert json.loads(page.evaluate("localStorage.getItem('emx-settings')"))['fps']==10
+    page.wait_for_function("JSON.parse(localStorage.getItem('emx-settings')||'{}').fps===10",timeout=5000)
     # history sheet (empty state)
     page.locator('#historyBtn').click();assert page.locator('#history').is_visible()
     page.wait_for_timeout(350);page.screenshot(path=str(OUT/'web-history.png'))
