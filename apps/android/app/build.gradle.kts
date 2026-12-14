@@ -17,8 +17,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // 3.3: release key comes from the EMX_KEYSTORE file + EMX_KEYSTORE_PASSWORD (GitHub Actions secrets);
-    // local builds without it fall back to the debug key.
+    // 3.3: CI builds the release APK UNSIGNED (EMX_UNSIGNED_RELEASE=1); it is zipaligned in CI and signed offline
+    // with the EmoNexus release key (see apps/v33/RELEASE_PROCESS.md). A local build may instead pass the keystore
+    // via EMX_KEYSTORE + EMX_KEYSTORE_PASSWORD; otherwise it falls back to the debug key.
+    val unsignedRelease = System.getenv("EMX_UNSIGNED_RELEASE") == "1"
     val releaseKeystore = System.getenv("EMX_KEYSTORE")?.takeIf { it.isNotBlank() && file(it).isFile }
     signingConfigs {
         if (releaseKeystore != null) create("emx") {
@@ -33,7 +35,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "emx" else "debug")
+            signingConfig = if (unsignedRelease) null else signingConfigs.getByName(if (releaseKeystore != null) "emx" else "debug")
         }
     }
 
