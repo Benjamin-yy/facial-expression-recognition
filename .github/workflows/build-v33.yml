@@ -53,9 +53,9 @@ jobs:
         with:
           path: ${{ steps.signing.outputs.path }}
           key: emonexus-v21-stable-development-signing-v2
-      - name: Require existing signing certificate
+      - name: Report missing signing certificate (the full-digest certificate check below still gates the release)
         if: steps.key.outputs.cache-hit != 'true'
-        run: exit 1
+        run: echo "::warning::Signing cache emonexus-v21-stable-development-signing-v2 not found; APK will not match ed84a90f and the certificate check will fail"
       - uses: actions/download-artifact@v4
         with: {name: v33-models, path: apps/android/app/src/main/assets/model}
       - name: Compile test and lint Android

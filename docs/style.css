@@ -63,7 +63,8 @@ header.top { position:sticky; top:0; z-index:10; display:flex; align-items:cente
 /* app */
 .layout { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:18px; max-width:1360px; margin:0 auto; padding:0 20px 12px; scroll-margin-top:70px; }
 @media (max-width: 900px) { .layout { grid-template-columns:1fr; } }
-.stage-col,.side,.rtext{min-width:0}
+.stage-col,.side{min-width:0}
+.rtext { flex:1; min-width:0; }
 .observation { display:flex; gap:10px; align-items:center; margin-bottom:12px; }
 .observation select { flex:1; min-width:0; border:0; border-radius:14px; background:var(--card); color:var(--ink); padding:11px 12px; font:inherit; box-shadow:var(--shadow); }
 .observation button { border:0; border-radius:14px; padding:11px 18px; cursor:pointer; background:var(--accent-soft); color:var(--accent); font-weight:600; }

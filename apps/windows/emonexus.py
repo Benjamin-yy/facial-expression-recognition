@@ -320,7 +320,7 @@ class App:
         self.stage.grid(row=0, column=0, sticky="nsew")
         self.stage.bind("<Configure>", lambda e: self.redraw_stage())
 
-        card = RoundCard(left, c["bg"], c["card"], radius=18, pad=12, height=88)
+        card = RoundCard(left, c["bg"], c["card"], radius=18, pad=12, height=96)
         card.grid(row=1, column=0, sticky="ew", pady=(12, 0))
         bar = card.body
         bar.grid_columnconfigure(1, weight=1)
@@ -332,7 +332,8 @@ class App:
         self.sub.grid(row=1, column=1, sticky="w")
         self.conf_bar = tk.Canvas(bar, height=6, bg=c["card"], highlightthickness=0)
         self.conf_bar.grid(row=2, column=1, sticky="ew", pady=(4, 0), padx=(0, 16))
-        self.conf_value = 0.0
+        self.conf_state = (0.0, c["line"])
+        self.conf_bar.bind("<Configure>", lambda e: self.draw_conf(*self.conf_state))
         self.chip = tk.Label(bar, text="", font=(FONT, 9), fg=c["muted"], bg=c["card2"], padx=10, pady=3)
         self.fps_label = tk.Label(bar, text="", font=(FONT, 9), fg=c["muted"], bg=c["card"])
         self.fps_label.grid(row=0, column=3, rowspan=3, padx=(0, 12))
@@ -400,10 +401,10 @@ class App:
             sw.pack(side="left", padx=(0, 6))
             lab = tk.Label(row, text=ZH[i], width=4, anchor="w", font=(FONT, 10), fg=c["muted"], bg=c["card"])
             lab.pack(side="left")
+            pct = tk.Label(row, text="0%", width=5, anchor="e", font=(FONT, 10), fg=c["muted"], bg=c["card"])
+            pct.pack(side="right")
             cv = tk.Canvas(row, height=8, bg=c["card"], highlightthickness=0)
             cv.pack(side="left", fill="x", expand=True, padx=8)
-            pct = tk.Label(row, text="0%", width=5, anchor="e", font=(FONT, 10), fg=c["muted"], bg=c["card"])
-            pct.pack(side="left")
             self.rows.append(dict(label=lab, bar=cv, pct=pct, value=0.0, target=0.0))
         self.meta = tk.Label(live, text="", font=(FONT, 9), fg=c["muted"], bg=c["card"], justify="left", wraplength=280)
         self.meta.pack(anchor="w", pady=(10, 0))
@@ -737,6 +738,7 @@ class App:
         cv = getattr(self, "conf_bar", None)
         if cv is None:
             return
+        self.conf_state = (value, color)
         cv.delete("all")
         w = max(cv.winfo_width(), 60)
         cv.create_polygon(rounded_points(0, 0, w, 6, 3), smooth=True, fill=self.c["line"], outline="")
