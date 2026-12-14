@@ -33,6 +33,7 @@ with sync_playwright() as p:
     assert any(h.startswith(REL+'EmoNexus-Android.apk') for h in hrefs) and any(h.startswith(REL+'EmoNexus-Windows-x64.zip') for h in hrefs),hrefs
     cards=page.locator('.downloads .dl-card').evaluate_all('(a)=>a.map(x=>x.getAttribute("href"))')
     assert len(cards)==2 and all(h.startswith(REL) for h in cards),cards
+    assert '先卸载 3.2' in page.locator('#androidNotice').inner_text()
     content=page.content()
     assert 'EmoNexus 3.3' in content and 'v3.2/' not in content
     # live panel

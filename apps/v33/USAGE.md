@@ -2,6 +2,8 @@
 
 Android 安装名称：灵犀EmoNexus。Windows 请完整解压 ZIP，打开 EmoNexus.exe。网页版可直接在浏览器中使用。
 
+**安卓从 3.2 或更早版本升级：请先卸载旧版，再安装 3.3。** 3.3 更换了签名密钥，无法直接覆盖安装；卸载会清除安卓上的历史记录和设置，需要的观察手记请先导出。Windows 与网页不受影响。
+
 - 只有一个模型：3.1 的极速模型（EmotiEffLib MobileFaceNet，112px，约 4.2 MB），全部在本机运行，画面不会上传。
 - 顶部“极速／省电”：极速按设置的帧率识别；省电仍用同一模型，只把识别降到每秒最多 5 次。切换即时生效，不重新加载模型。
 - 实时识别支持前后镜头切换、照片识别和一键截图；结果卡片在画面下方，不遮挡摄像头，显示表情、得分和得分条。
@@ -13,4 +15,4 @@ Android 安装名称：灵犀EmoNexus。Windows 请完整解压 ZIP，打开 Emo
 - 七类固定为 anger / disgust / fear / happiness / sadness / surprise / neutral。
 - 模型来源与完整许可位于 model/NOTICE.txt 和 model/EmotiEffLib-LICENSE.txt；模型校验信息位于 model/model-manifest.json。
 
-旧版本继续在 GitHub Releases 下载；升级沿用应用身份与签名，历史记录与设置保留。
+旧版本继续在 GitHub Releases 下载。Windows 与网页升级后历史记录与设置保留；安卓因签名更换需卸载后重装，之后的版本可正常覆盖升级。

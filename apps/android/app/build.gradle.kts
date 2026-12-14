@@ -17,10 +17,23 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // 3.3: release key comes from the EMX_KEYSTORE file + EMX_KEYSTORE_PASSWORD (GitHub Actions secrets);
+    // local builds without it fall back to the debug key.
+    val releaseKeystore = System.getenv("EMX_KEYSTORE")?.takeIf { it.isNotBlank() && file(it).isFile }
+    signingConfigs {
+        if (releaseKeystore != null) create("emx") {
+            storeFile = file(releaseKeystore)
+            storePassword = System.getenv("EMX_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("EMX_KEY_ALIAS") ?: "emonexus"
+            keyPassword = System.getenv("EMX_KEYSTORE_PASSWORD")
+            storeType = "pkcs12"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "emx" else "debug")
         }
     }
 

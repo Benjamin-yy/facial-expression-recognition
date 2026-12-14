@@ -41,45 +41,38 @@ jobs:
         with: {distribution: temurin, java-version: '17'}
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.9'}
-      - name: Locate signing identity
-        id: signing
-        working-directory: apps/android
+      - name: Install the 3.3 release signing key (repository secrets)
+        env:
+          KS: ${{ secrets.EMX_KEYSTORE_B64 }}
         run: |
-          signing_file=$(gradle -q :app:signingPath --no-daemon | sed -n 's/^SIGNING_FILE=//p' | tail -1)
-          test -n "$signing_file"
-          echo "path=$signing_file" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
-        id: key
-        with:
-          path: ${{ steps.signing.outputs.path }}
-          key: emonexus-v21-stable-development-signing-v2
-      - name: Report missing signing certificate (the full-digest certificate check below still gates the release)
-        if: steps.key.outputs.cache-hit != 'true'
-        run: echo "::warning::Signing cache emonexus-v21-stable-development-signing-v2 not found; APK will not match ed84a90f and the certificate check will fail"
+          test -n "$KS" || { echo "::error::Repository secret EMX_KEYSTORE_B64 is missing"; exit 1; }
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/emx-release.p12"
+          echo "EMX_KEYSTORE=$RUNNER_TEMP/emx-release.p12" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with: {name: v33-models, path: apps/android/app/src/main/assets/model}
       - name: Compile test and lint Android
         working-directory: apps/android
         env:
           VERSION_NAME: '3.3'
+          EMX_KEYSTORE_PASSWORD: ${{ secrets.EMX_KEYSTORE_PASSWORD }}
         run: |
+          test -n "$EMX_KEYSTORE_PASSWORD"
           export VERSION_CODE=$((2000 + ${{ github.run_number }}))
           gradle testReleaseUnitTest assembleRelease lintRelease --no-daemon --stacktrace
           cp app/build/outputs/apk/release/app-release.apk ../../EmoNexus-Android.apk
-      - name: Verify upgrade certificate and exact application label
+      - name: Verify 3.3 release certificate and exact application label
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           signer=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
           after=$($signer verify --print-certs EmoNexus-Android.apk | grep 'SHA-256 digest' | head -1)
           echo "NEW_APK_CERT $after"
-          echo "$after" | grep -q 'ed84a90f153510ab5320063c35f0e7364f31aeced3cc5a108d24d8859da6842b'
-          for tag in v2.1 v3.1 v3.2; do
-            gh release download $tag -R "$GITHUB_REPOSITORY" -p EmoNexus-Android.apk -O previous-$tag.apk
-            before=$($signer verify --print-certs previous-$tag.apk | grep 'SHA-256 digest' | head -1)
-            echo "PREVIOUS_APK_CERT $tag $before"
-            test -n "$before" && test "$before" = "$after"
-          done
+          # The 2.1-3.2 key (ed84a90f...) was lost with an evicted Actions cache; 3.3 uses a new key kept as repository secrets.
+          echo "$after" | grep -q 'd1c09b81166f04893f321c6b2918086258cf3950ccfc024932cb25a1b1fe4a02'
+          gh release download v3.2 -R "$GITHUB_REPOSITORY" -p EmoNexus-Android.apk -O previous-v3.2.apk
+          before=$($signer verify --print-certs previous-v3.2.apk | grep 'SHA-256 digest' | head -1)
+          echo "PREVIOUS_APK_CERT v3.2 $before (different key: uninstall 3.2 before installing 3.3)"
+          echo "$before" | grep -q 'ed84a90f153510ab5320063c35f0e7364f31aeced3cc5a108d24d8859da6842b'
           aapt=$(ls $ANDROID_HOME/build-tools/*/aapt | sort -V | tail -1)
           $aapt dump badging EmoNexus-Android.apk | grep -E "package: name='io.github.benjaminyy.fer.v21'.*versionName='3.3'"
           $aapt dump badging EmoNexus-Android.apk | grep "application-label:'灵犀EmoNexus'"

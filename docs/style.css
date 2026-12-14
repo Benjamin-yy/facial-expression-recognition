@@ -141,6 +141,8 @@ canvas#timeline, canvas#radar { width:100%; display:block; }
 .downloads { max-width:1320px; width:calc(100% - 40px); margin:28px auto 12px; background:var(--card); border-radius:var(--r-lg); padding:26px; box-shadow:var(--shadow); scroll-margin-top:70px; }
 .dl-head h2 { margin:0 0 4px; font-size:22px; }
 .dl-head p { margin:0 0 18px; color:var(--muted); font-size:14px; }
+.notice { margin:0 0 16px; padding:12px 14px; border-radius:14px; background:rgba(238,180,79,.16); color:var(--ink); font-size:13.5px; line-height:1.6; }
+.notice b { color:#b7791f; }
 .dl { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; }
 .dl-card { display:flex; align-items:center; gap:14px; padding:16px; border-radius:var(--r-md); background:var(--bg); color:var(--ink); text-decoration:none; transition:transform .15s, background .2s; min-width:0; }
 .dl-card:hover { background:var(--accent-soft); }
