@@ -1,4 +1,4 @@
-// 灵犀 EmoNexus 3.2 · web. One model (the 3.1 fast MobileFaceNet). Same model file, preprocessing and label rules as the Windows / Android apps.
+// 灵犀 EmoNexus 3.3 · web. One model (the 3.1 fast MobileFaceNet). Same model file, preprocessing and label rules as the Windows / Android apps.
 import { FaceDetector, FilesetResolver } from "./vendor/mediapipe/vision_bundle.mjs";
 
 const CLASSES = ["anger", "disgust", "fear", "happiness", "sadness", "surprise", "neutral"];
@@ -6,8 +6,8 @@ const ZH = ["生气", "厌恶", "恐惧", "开心", "悲伤", "惊讶", "平静"
 const EMOJI = ["😠", "🤢", "😨", "😊", "😢", "😮", "😐"];
 const COLORS = ["#e5737a", "#72ad86", "#9d86c6", "#eeb44f", "#6f97cc", "#ef9a6b", "#9aa3b5"];
 const N = CLASSES.length, NEUTRAL = 6;
-const MODEL_V = "32";
-const PRESET = "fast";   // 3.2 ships exactly one model
+const MODEL_V = "33";
+const PRESET = "fast";   // 3.3 ships exactly one model (the 3.1 fast model, unchanged)
 const ECO_FPS = 5;       // power saving: same model, lower inference frequency
 
 const $ = (id) => document.getElementById(id);
@@ -92,7 +92,7 @@ class SessionLog {
 const bars = $("bars");
 ZH.forEach((z, i) => {
   const li = document.createElement("li"); li.id = "row-" + i;
-  li.innerHTML = `<span>${z}</span><div class="bar"><span style="background:${COLORS[i]}"></span></div><span class="pct">0%</span>`;
+  li.innerHTML = `<span class="lab"><i style="background:${COLORS[i]}"></i>${z}</span><div class="bar"><span style="background:${COLORS[i]}"></span></div><span class="pct">0%</span>`;
   bars.appendChild(li);
 });
 $("legend").innerHTML = ZH.map((z, i) => `<span><i style="background:${COLORS[i]}"></i>${z}</span>`).join("");
@@ -197,18 +197,26 @@ function renderResult(r) {
   current = r;
   if (!r || r.k < 0) {
     $("head").textContent = running ? "未检测到人脸" : $("head").textContent; $("sub").textContent = "请正对镜头，保持光线充足";
-    $("dot").textContent = "🙂"; $("dot").style.background = ""; $("conf").textContent = ""; $("chip").hidden = true;
-    for (let i = 0; i < N; i++) setBar(i, 0, false); return;
+    $("dot").textContent = "🙂"; $("dot").style.background = ""; $("conf").textContent = ""; $("chip").hidden = true; setRing(null);
+    lastShown = -1; for (let i = 0; i < N; i++) setBar(i, 0, false); return;
   }
   const unc = r.state === "uncertain", top = argmax(r.p);
   $("head").textContent = headline(r);
   $("sub").textContent = `${ZH[r.k]} · ${CLASSES[r.k]}` + (top !== r.k ? `  ｜ 最高 ${ZH[top]} ${Math.round(r.p[top] * 100)}%` : "");
   $("dot").textContent = unc ? "…" : EMOJI[r.k]; $("dot").style.background = unc ? "" : COLORS[r.k] + "44";
+  if (r.k !== lastShown) { const d = $("dot"); d.classList.remove("pop"); void d.offsetWidth; d.classList.add("pop"); lastShown = r.k; }
   $("conf").textContent = Math.round(r.p[r.k] * 100) + "%"; $("conf").style.color = unc ? css("--muted") : COLORS[r.k];
+  setRing(unc ? null : r.p[r.k], COLORS[r.k]);
   const chip = { changing: "变化中", weak: "表情较弱", uncertain: "得分低" }[r.state];
   $("chip").hidden = !chip; $("chip").textContent = chip || "";
   for (let i = 0; i < N; i++) setBar(i, r.p[i], i === r.k && !unc);
 }
+let lastShown = -1;
+function setRing(v, color) {
+  const ring = $("ring"); ring.classList.toggle("empty", v == null);
+  ring.style.setProperty("--v", v == null ? 0 : (v * 100).toFixed(1)); if (color) ring.style.setProperty("--c", color);
+}
+function setStartLabel(text) { $("startBtn").querySelector("span").textContent = text; }
 function setBar(i, v, on) {
   const li = $("row-" + i); li.classList.toggle("top", on);
   li.querySelector(".bar > span").style.width = (v * 100).toFixed(1) + "%"; li.querySelector(".pct").textContent = Math.round(v * 100) + "%";
@@ -241,6 +249,8 @@ function drawTimeline() {
   [0, 0.5, 1].forEach((lv) => { const y = bottom - lv * (bottom - top); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); });
   const X = (t) => ((t - start) / span) * W;
   for (const s of smp) { if (s.t < start) continue; g.fillStyle = s.p ? COLORS[s.k] : css("--line"); g.fillRect(X(s.t), bottom + 10, Math.max(2, (0.5 / span) * W), 22); }
+  if (!smp.length) { g.fillStyle = css("--muted"); g.font = "13px -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif"; g.textAlign = "center";
+    g.fillText("开始识别后，这里会显示最近 90 秒的变化", W / 2, (top + bottom) / 2 + 4); g.textAlign = "start"; }
   const last = [...smp].reverse().find((s) => s.p);
   if (last) {
     g.strokeStyle = COLORS[last.k]; g.lineWidth = 2.5; g.beginPath(); let open = false;
@@ -263,7 +273,7 @@ function drawRadar(target, size) {
   g.beginPath(); for (let i = 0; i <= N; i++) { const [x, y] = pt(i % N, R * Math.max(0.015, means[i % N])); i ? g.lineTo(x, y) : g.moveTo(x, y); }
   g.fillStyle = "rgba(99,102,217,.3)"; g.fill(); g.strokeStyle = target ? "#6366d9" : css("--accent"); g.lineWidth = 2.5; g.stroke(); g.textAlign = "start";
   if (!target) {
-    $("metrics").textContent = s && s.n ? `有效采样 ${s.n} · 时长 ${s.duration.toFixed(0)} 秒 · 平均得分 ${Math.round(s.conf * 100)}%\n预测稳定度 ${s.stability != null ? Math.round(s.stability * 100) + "%" : "样本不足"} · 标签切换 ${s.flipsPerMin != null ? s.flipsPerMin.toFixed(1) + " 次/分" : "样本不足"}\n${topShares(s)}\n\n${log.narrative()}` : "暂无记录";
+    $("metrics").textContent = s && s.n ? `有效采样 ${s.n} · 时长 ${s.duration.toFixed(0)} 秒 · 平均得分 ${Math.round(s.conf * 100)}%\n预测稳定度 ${s.stability != null ? Math.round(s.stability * 100) + "%" : "样本不足"} · 标签切换 ${s.flipsPerMin != null ? s.flipsPerMin.toFixed(1) + " 次/分" : "样本不足"}\n${topShares(s)}\n\n${log.narrative()}`       : "暂无记录 · 开始识别或选择一张照片后，这里会生成本次的七维情绪画像与小结。";
   }
 }
 
@@ -282,7 +292,7 @@ async function startCamera() {
     $("head").textContent = "需要相机权限"; $("sub").textContent = "画面只在本机处理，不会上传"; return; }
   video.srcObject = stream; await video.play(); video.hidden = false; still.hidden = true;
   $("placeholder").style.display = "none"; stage.classList.toggle("mirror", facing === "user");
-  $("switchBtn").disabled = false; $("startBtn").textContent = "停止"; $("startBtn").className = "stop";
+  $("switchBtn").disabled = false; setStartLabel("停止"); $("startBtn").className = "stop";
   stabs.forEach((s) => s.reset()); log = new SessionLog("camera"); $("fps").hidden = false; $("timer").hidden = false;
   video.style.opacity = 0; requestAnimationFrame(() => (video.style.opacity = 1)); keepAwake(true);
   status(settings.eco ? "识别中 · 省电" : "识别中");
@@ -291,7 +301,7 @@ async function startCamera() {
 function stopCamera() {
   const was = running; running = false; epoch++;
   if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null;
-  $("startBtn").textContent = "开启摄像头"; $("startBtn").className = "primary"; $("switchBtn").disabled = true; $("fps").hidden = true; $("timer").hidden = true; keepAwake(false);
+  setStartLabel("开启摄像头"); $("startBtn").className = "primary"; $("switchBtn").disabled = true; $("fps").hidden = true; $("timer").hidden = true; keepAwake(false);
   if (was) { saveHistory(); status("已停止"); }
 }
 async function loop() {
@@ -363,7 +373,7 @@ function snapshot() {
   status("截图已下载（带水印）");
 }
 let templatePromise=fetch("report.html").then(r=>{if(!r.ok)throw new Error("报告模板未就绪");return r.text()});
-function payload(){return {version:"3.2",classes:CLASSES,started:log.started.toISOString(),mode:log.mode,model:cfg.name,title:log.title,markers:log.markers,timeline:log.samples,summary:log.summary()}}
+function payload(){return {version:"3.3",classes:CLASSES,started:log.started.toISOString(),mode:log.mode,model:cfg.name,title:log.title,markers:log.markers,timeline:log.samples,summary:log.summary()}}
 async function reportHtml(data=payload()){return (await templatePromise).replace("__PAYLOAD__",JSON.stringify(data).replace(/<\//g,"<\\/"))}
 async function openReport(){
   if(running)stopCamera();if(!log?.summary().n){status("暂无记录");return}
@@ -382,13 +392,18 @@ $("historyBtn").onclick=async()=>{
   const db=await historyDB(),q=db.transaction("sessions").objectStore("sessions").getAll();
   q.onsuccess=()=>{db.close();const h=q.result.sort((a,b)=>b.started.localeCompare(a.started));
     $("historyList").replaceChildren();
-    if(!h.length){$("historyList").textContent="暂无记录"}
-    h.forEach(x=>{const li=document.createElement("li"),button=document.createElement("button");button.textContent=new Date(x.started).toLocaleString("zh-CN")+" · "+(x.title||"观察手记");
+    if(!h.length){$("historyList").innerHTML='<li class="empty"><div class="ph-icon"><svg><use href="#i-history"/></svg></div>还没有记录<br><small>停止识别或识别一张照片后，会自动保存统计摘要</small></li>'}
+    h.forEach(x=>{const li=document.createElement("li"),button=document.createElement("button");
+      const s=x.summary||{},m=s.means||[],k=m.length?m.indexOf(Math.max(...m)):-1;
+      const dot=document.createElement("span");dot.className="h-dot";dot.textContent=k>=0?EMOJI[k]:"🙂";if(k>=0)dot.style.background=COLORS[k]+"33";
+      const t=document.createElement("span");t.className="h-t";const b=document.createElement("b");b.textContent=x.title||"观察手记";
+      const sm=document.createElement("small");sm.textContent=new Date(x.started).toLocaleString("zh-CN",{hour12:false})+" · "+(x.mode==="photo"?"照片":`${Math.round(s.duration||0)} 秒`)+(k>=0?" · 主要 "+ZH[k]:"");
+      t.append(b,sm);const go=document.createElement("span");go.className="h-go";go.textContent="›";button.append(dot,t,go);
       button.onclick=async()=>{const w=window.open("about:blank");const html=await reportHtml(x);if(w)w.location.href=URL.createObjectURL(new Blob([html],{type:"text/html"}))};li.appendChild(button);$("historyList").appendChild(li)});
     $("history").showModal();
   }
 };
-$("clearHistory").onclick = async () => {let db=await historyDB();let tx=db.transaction("sessions","readwrite");tx.objectStore("sessions").clear();tx.oncomplete=()=>db.close()};
+$("clearHistory").onclick = async () => {let db=await historyDB();let tx=db.transaction("sessions","readwrite");tx.objectStore("sessions").clear();tx.oncomplete=()=>{db.close();status("历史记录已清空")}};
 $("settingsBtn").onclick = () => { $("setFps").value = settings.fps; $("setSmooth").value = settings.smooth; $("setMulti").checked = settings.multi;
   $("setEco").checked = !!settings.eco; $("setAwake").checked = settings.awake !== false; $("settings").showModal(); };
 $("settings").addEventListener("close", () => {

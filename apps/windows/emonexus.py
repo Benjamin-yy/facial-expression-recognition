@@ -1,4 +1,4 @@
-"""灵犀 EmoNexus 3.2 · Windows (one model: the 3.1 fast MobileFaceNet)
+"""灵犀 EmoNexus 3.3 · Windows (one model: the 3.1 fast MobileFaceNet, byte-identical)
 
 Large camera view (results never cover it: only a thin face box and a tiny tag), stabilised labels with a
 confidence gate and a 平静 state, live timeline, 7-axis portrait, Chinese summary, watermarked snapshots in
@@ -24,15 +24,15 @@ from PIL import Image, ImageDraw, ImageFont, ImageTk
 import fer_core
 from emotion_session import (CLASSES, COLORS, EMOJI, N, NEUTRAL, ZH, EmotionSession, Stabilizer, friendly, headline)
 
-VERSION = "3.2"
-MODEL_PRESET = "fast"   # 3.2 ships exactly one model
+VERSION = "3.3"
+MODEL_PRESET = "fast"   # 3.3 ships exactly one model (unchanged since 3.1)
 ECO_FPS = 5            # power saving: same model, lower inference frequency
 FONT = "Microsoft YaHei UI"
 THEMES = {
-    "light": dict(bg="#f5f5f7", card="#ffffff", card2="#eceefa", ink="#262b45", muted="#7f86a0", line="#e3e5f0",
-                  accent="#6366d9", accent_fg="#ffffff", stage="#e7e9f4", stop="#e5737a"),
-    "dark": dict(bg="#000000", card="#1c1e2b", card2="#262839", ink="#eceefb", muted="#9aa0bd", line="#2d3044",
-                 accent="#8b8ff0", accent_fg="#12131c", stage="#0b0c12", stop="#e5737a"),
+    "light": dict(bg="#f4f5fb", card="#ffffff", card2="#eceefa", ink="#262b45", muted="#7f86a0", line="#e3e5f0",
+                  accent="#6366d9", accent_fg="#ffffff", stage="#e7e9f4", stop="#e5737a", soft="#e6e7fa"),
+    "dark": dict(bg="#12131c", card="#1c1e2b", card2="#262839", ink="#eceefb", muted="#9aa0bd", line="#2d3044",
+                 accent="#8b8ff0", accent_fg="#12131c", stage="#0b0c12", stop="#e5737a", soft="#2a2c4a"),
 }
 FPS_CHOICES = [10, 15, 20, 30]
 SMOOTH_CHOICES = {"灵敏": 0.6, "标准": 1.0, "平稳": 1.6}
@@ -49,7 +49,7 @@ def res_path(*p):
 
 def model_root():
     here = app_dir()
-    for folder in [here / "model", here.parent / "v32" / "model"]:
+    for folder in [here / "model", here.parent / "v33" / "model", here.parent / "v32" / "model"]:
         if (folder / MODEL_PRESET / "config.json").is_file():
             return folder
     raise FileNotFoundError("缺少 model 文件夹，请完整解压安装包")
@@ -160,6 +160,48 @@ class PillButton(tk.Canvas):
         pts=[r,1,w-r,1,w-1,1,w-1,r,w-1,h-r,w-1,h-1,w-r,h-1,r,h-1,1,h-1,1,h-r,1,r,1,1]
         self.create_polygon(pts,smooth=True,fill=self.options["bg"],outline="#a79bff" if self.focus_get()==self else "",width=2)
         self.create_text(w/2,h/2,text=self.options["text"],font=self.options["font"],fill="#aaa" if self.options["state"]=="disabled" else self.options["fg"])
+
+def rounded_points(x0, y0, x1, y1, r):
+    return [x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1, x0, y1, x0, y1 - r, x0, y0 + r, x0, y0]
+
+
+class RoundCard(tk.Canvas):
+    """3.3: a card with real rounded corners; put widgets in .body."""
+    def __init__(self, parent, bg, fill, radius=18, pad=14, height=None):
+        super().__init__(parent, bg=bg, highlightthickness=0, bd=0, **({"height": height} if height else {}))
+        self.fill, self.radius, self.pad = fill, radius, pad
+        self.body = tk.Frame(self, bg=fill)
+        self._win = self.create_window(pad, pad, window=self.body, anchor="nw")
+        self.bind("<Configure>", self._draw)
+    def _draw(self, event=None):
+        w, h = max(self.winfo_width(), 4), max(self.winfo_height(), 4)
+        self.delete("bgshape")
+        self.create_polygon(rounded_points(0, 0, w - 1, h - 1, self.radius), smooth=True, fill=self.fill, outline="", tags="bgshape")
+        self.tag_lower("bgshape")
+        self.itemconfigure(self._win, width=max(1, w - 2 * self.pad), height=max(1, h - 2 * self.pad))
+
+
+class Segmented(tk.Frame):
+    """3.3: Apple-style segmented control used for the side panel tabs (replaces the default notebook)."""
+    def __init__(self, parent, c, labels, on_change):
+        super().__init__(parent, bg=c["card2"], padx=3, pady=3)
+        self.c, self.on_change, self.items, self.current = c, on_change, [], 0
+        for i, text in enumerate(labels):
+            b = tk.Label(self, text=text, font=(FONT, 10), padx=10, pady=5, cursor="hand2")
+            b.pack(side="left", expand=True, fill="x", padx=1)
+            b.bind("<Button-1>", lambda e, k=i: self.select(k))
+            self.items.append(b)
+        self.paint()
+    def paint(self):
+        c = self.c
+        for i, b in enumerate(self.items):
+            on = i == self.current
+            b.config(bg=c["card"] if on else c["card2"], fg=c["ink"] if on else c["muted"], font=(FONT, 10, "bold" if on else "normal"))
+    def select(self, i):
+        self.current = i
+        self.paint()
+        self.on_change(i)
+
 
 class App:
     def __init__(self, root):
@@ -278,19 +320,24 @@ class App:
         self.stage.grid(row=0, column=0, sticky="nsew")
         self.stage.bind("<Configure>", lambda e: self.redraw_stage())
 
-        bar = tk.Frame(left, bg=c["card"], padx=18, pady=10)
-        bar.grid(row=1, column=0, sticky="ew", pady=(10, 0))
+        card = RoundCard(left, c["bg"], c["card"], radius=18, pad=12, height=88)
+        card.grid(row=1, column=0, sticky="ew", pady=(12, 0))
+        bar = card.body
         bar.grid_columnconfigure(1, weight=1)
-        self.dot = tk.Canvas(bar, width=40, height=40, bg=c["card"], highlightthickness=0)
-        self.dot.grid(row=0, column=0, rowspan=2, padx=(0, 12))
-        self.head = tk.Label(bar, text="准备就绪", font=(FONT, 19, "bold"), fg=c["ink"], bg=c["card"], anchor="w")
+        self.dot = tk.Canvas(bar, width=52, height=52, bg=c["card"], highlightthickness=0)
+        self.dot.grid(row=0, column=0, rowspan=3, padx=(0, 12))
+        self.head = tk.Label(bar, text="准备就绪", font=(FONT, 17, "bold"), fg=c["ink"], bg=c["card"], anchor="w")
         self.head.grid(row=0, column=1, sticky="w")
-        self.sub = tk.Label(bar, text="开启摄像头或选择一张照片", font=(FONT, 10), fg=c["muted"], bg=c["card"], anchor="w")
+        self.sub = tk.Label(bar, text="开启摄像头或选择一张照片", font=(FONT, 9), fg=c["muted"], bg=c["card"], anchor="w")
         self.sub.grid(row=1, column=1, sticky="w")
+        self.conf_bar = tk.Canvas(bar, height=6, bg=c["card"], highlightthickness=0)
+        self.conf_bar.grid(row=2, column=1, sticky="ew", pady=(4, 0), padx=(0, 16))
+        self.conf_value = 0.0
         self.chip = tk.Label(bar, text="", font=(FONT, 9), fg=c["muted"], bg=c["card2"], padx=10, pady=3)
-        self.chip.grid(row=0, column=2, rowspan=2, padx=8)
         self.fps_label = tk.Label(bar, text="", font=(FONT, 9), fg=c["muted"], bg=c["card"])
-        self.fps_label.grid(row=0, column=3, rowspan=2)
+        self.fps_label.grid(row=0, column=3, rowspan=3, padx=(0, 12))
+        self.conf = tk.Label(bar, text="", font=(FONT, 20, "bold"), fg=c["ink"], bg=c["card"], width=4, anchor="e")
+        self.conf.grid(row=0, column=4, rowspan=3)
 
         tools = tk.Frame(left, bg=c["bg"])
         tools.grid(row=2, column=0, sticky="ew", pady=(10, 0))
@@ -305,38 +352,55 @@ class App:
             tools.grid_columnconfigure(i, weight=1)
         self.toolbar = tools
         self.status = tk.Label(left, text="", font=(FONT, 9), fg=c["muted"], bg=c["bg"], anchor="w")
-        self.status.grid(row=3, column=0, sticky="ew", pady=(8, 0))
+        self.status.grid(row=3, column=0, sticky="ew", pady=(8, 0), padx=4)
 
         right = tk.Frame(r, bg=c["bg"], width=330)
         right.grid(row=1, column=1, sticky="nsew", padx=(0, 22), pady=(0, 16))
         right.grid_propagate(False)
-        right.grid_rowconfigure(0, weight=1)
+        right.grid_rowconfigure(0, weight=0)
         right.grid_columnconfigure(0, weight=1)
-        self.tabs = ttk.Notebook(right, style="E.TNotebook")
-        self.tabs.grid(row=0, column=0, sticky="nsew")
-        live = tk.Frame(self.tabs, bg=c["card"], padx=16, pady=12)
-        timeline = tk.Frame(self.tabs, bg=c["card"], padx=14, pady=12)
-        portrait = tk.Frame(self.tabs, bg=c["card"], padx=14, pady=12)
-        self.tabs.add(live, text="实时")
-        self.tabs.add(timeline, text="时间轴")
-        self.tabs.add(portrait, text="洞察")
-        review=tk.Frame(self.tabs,bg=c["card"],padx=18,pady=18)
-        self.tabs.add(review,text="回顾")
-        tk.Label(review,text="每一次，值得回看",font=(FONT,16,"bold"),fg=c["ink"],bg=c["card"]).pack(anchor="w",pady=(0,16))
+        right.grid_rowconfigure(1, weight=1)
+        holder = RoundCard(right, c["bg"], c["card"], radius=20, pad=16)
+        holder.grid(row=1, column=0, sticky="nsew", pady=(10, 0))
+        live = tk.Frame(holder.body, bg=c["card"])
+        timeline = tk.Frame(holder.body, bg=c["card"])
+        portrait = tk.Frame(holder.body, bg=c["card"])
+        review = tk.Frame(holder.body, bg=c["card"])
+        self.tab_frames = [live, timeline, portrait, review]
+        def show(i):
+            for j, f in enumerate(self.tab_frames):
+                if j == i:
+                    f.pack(fill="both", expand=True)
+                else:
+                    f.pack_forget()
+            if i == 1:
+                self.root.after(10, self.draw_timeline)
+            if i == 2:
+                self.root.after(10, self.draw_portrait)
+        self.tabs = Segmented(right, c, ["实时", "时间轴", "洞察", "回顾"], show)
+        self.tabs.grid(row=0, column=0, sticky="ew")
+        show(0)
+        tk.Label(review,text="回顾",font=(FONT,9,"bold"),fg=c["accent"],bg=c["card"]).pack(anchor="w")
+        tk.Label(review,text="每一次，值得回看",font=(FONT,16,"bold"),fg=c["ink"],bg=c["card"]).pack(anchor="w",pady=(2,14))
         self.archive_summary=tk.Label(review,text="",font=(FONT,11),fg=c["muted"],bg=c["card"],justify="left",wraplength=280)
         self.archive_summary.pack(anchor="w",pady=(0,18))
         self.button(review,"历史与对比",self.open_history,"primary").pack(fill="x",pady=5)
         self.button(review,"回看本次时间轴",self.open_report).pack(fill="x",pady=5)
         self.button(review,"导出时间轴 CSV",self.export_csv).pack(fill="x",pady=5)
         self.refresh_archive()
-        tk.Label(live, text="表情分布", font=(FONT, 12, "bold"), fg=c["ink"], bg=c["card"]).pack(anchor="w", pady=(0, 6))
+        hd = tk.Frame(live, bg=c["card"]); hd.pack(fill="x", pady=(0, 6))
+        tk.Label(hd, text="表情分布", font=(FONT, 12, "bold"), fg=c["ink"], bg=c["card"]).pack(side="left")
+        tk.Label(hd, text="七类 · 实时", font=(FONT, 8), fg=c["muted"], bg=c["card2"], padx=8, pady=1).pack(side="right")
         self.rows = []
         for i in range(N):
             row = tk.Frame(live, bg=c["card"])
             row.pack(fill="x", pady=5)
+            sw = tk.Canvas(row, width=10, height=10, bg=c["card"], highlightthickness=0)
+            sw.create_oval(1, 1, 9, 9, fill=COLORS[i], outline="")
+            sw.pack(side="left", padx=(0, 6))
             lab = tk.Label(row, text=ZH[i], width=4, anchor="w", font=(FONT, 10), fg=c["muted"], bg=c["card"])
             lab.pack(side="left")
-            cv = tk.Canvas(row, height=10, bg=c["card"], highlightthickness=0)
+            cv = tk.Canvas(row, height=8, bg=c["card"], highlightthickness=0)
             cv.pack(side="left", fill="x", expand=True, padx=8)
             pct = tk.Label(row, text="0%", width=5, anchor="e", font=(FONT, 10), fg=c["muted"], bg=c["card"])
             pct.pack(side="left")
@@ -346,8 +410,8 @@ class App:
         options=tk.Frame(live,bg=c["card"]);options.pack(fill="x",pady=(12,0))
         self.button(options,"观察方式",self.choose_session).pack(side="left",expand=True,fill="x")
         self.button(options,"＋ 标记",self.mark_moment).pack(side="left",expand=True,fill="x",padx=(6,0))
-        self.session_badge=tk.Label(live,text=self.session_title,font=(FONT,10),fg=c["accent"],bg=c["card"])
-        self.session_badge.pack(anchor="w",pady=(10,0))
+        self.session_badge=tk.Label(live,text=self.session_title,font=(FONT,10,"bold"),fg=c["accent"],bg=c["soft"],padx=10,pady=3)
+        self.session_badge.pack(anchor="w",pady=(12,0))
         tk.Label(timeline, text="实时情绪时间轴", font=(FONT, 12, "bold"), fg=c["ink"], bg=c["card"]).pack(anchor="w")
         tk.Label(timeline, text="最近 90 秒", font=(FONT, 9), fg=c["muted"], bg=c["card"]).pack(anchor="w")
         self.timeline = tk.Canvas(timeline, height=260, bg=c["card"], highlightthickness=0)
@@ -591,8 +655,14 @@ class App:
         cv.delete("all")
         c = self.c
         if self.frame is None:
-            cv.create_text(W / 2, H / 2 - 12, text="◉", font=(FONT, 30), fill=c["muted"])
-            cv.create_text(W / 2, H / 2 + 26, text="开启摄像头，记录此刻", font=(FONT, 13), fill=c["muted"])
+            cx, cy = W / 2, H / 2 - 30
+            cv.create_oval(cx - 38, cy - 38, cx + 38, cy + 38, fill=c["soft"], outline="")
+            cv.create_polygon(rounded_points(cx - 18, cy - 10, cx + 18, cy + 15, 5), smooth=True, fill="", outline=c["accent"], width=2)
+            cv.create_rectangle(cx - 7, cy - 15, cx + 7, cy - 10, fill=c["accent"], outline="")
+            cv.create_oval(cx - 7, cy - 4, cx + 7, cy + 10, outline=c["accent"], width=2)
+            cv.create_text(W / 2, H / 2 + 30, text="开启摄像头，记录此刻", font=(FONT, 14, "bold"), fill=c["ink"])
+            cv.create_text(W / 2, H / 2 + 56, text="也可以选择一张照片识别 · 画面只在本机处理，不会上传", font=(FONT, 9), fill=c["muted"])
+            self.round_corners(cv, W, H)
             return
         h0, w0 = self.frame.shape[:2]
         scale = min(W / w0, H / h0)
@@ -611,8 +681,19 @@ class App:
                 tx, ty = x0, max(oy + 2, y0 - 22)
                 tid = cv.create_text(tx + 8, ty + 10, text=tag, anchor="w", font=(FONT, 9, "bold"), fill="#ffffff")
                 bx = cv.bbox(tid)
-                rid = cv.create_rectangle(bx[0] - 6, bx[1] - 2, bx[2] + 6, bx[3] + 2, fill=color if color != "#ffffff" else "#6b6f86", outline="")
+                rid = cv.create_polygon(rounded_points(bx[0] - 7, bx[1] - 3, bx[2] + 7, bx[3] + 3, 8), smooth=True, fill=color if color != "#ffffff" else "#6b6f86", outline="")
                 cv.tag_raise(tid, rid)
+        self.round_corners(cv, W, H)
+
+    def round_corners(self, cv, W, H, r=22):
+        """Mask the stage corners with the window colour so the camera view reads as a rounded card."""
+        bg = self.c["bg"]
+        for x, y, sx, sy in ((0, 0, 1, 1), (W, 0, -1, 1), (0, H, 1, -1), (W, H, -1, -1)):
+            pts = [x, y, x + sx * r, y]
+            for k in range(1, 9):
+                a = math.pi / 2 * k / 8
+                pts += [x + sx * (r - r * math.sin(a)), y + sy * (r - r * math.cos(a))]
+            cv.create_polygon(pts, fill=bg, outline=bg)
 
     @staticmethod
     def round_rect(cv, x0, y0, x1, y1, r, color):
@@ -624,7 +705,10 @@ class App:
         c = self.c
         self.dot.delete("all")
         if sp is None or k < 0:
-            self.dot.create_oval(4, 4, 36, 36, fill=c["card2"], outline="")
+            self.dot.create_oval(2, 2, 50, 50, fill=c["card2"], outline="")
+            self.dot.create_text(26, 27, text="🙂", font=("Segoe UI Emoji", 16), fill=c["muted"])
+            self.conf.config(text="")
+            self.draw_conf(0.0, c["line"])
             if self.running:
                 self.head.config(text="未检测到人脸", fg=c["ink"])
                 self.sub.config(text="")
@@ -633,8 +717,10 @@ class App:
                 r["target"] = 0.0
             return
         color = COLORS[k] if state != "uncertain" else c["muted"]
-        self.dot.create_oval(4, 4, 36, 36, fill=color, outline="")
-        self.dot.create_text(20, 21, text=EMOJI[k] if state != "uncertain" else "…", font=("Segoe UI Emoji", 13))
+        self.dot.create_oval(2, 2, 50, 50, fill=color, outline="")
+        self.dot.create_text(26, 27, text=EMOJI[k] if state != "uncertain" else "…", font=("Segoe UI Emoji", 16))
+        self.conf.config(text=f"{sp[k]:.0%}", fg=color)
+        self.draw_conf(float(sp[k]) if state != "uncertain" else 0.0, color)
         self.head.config(text=headline(k, state, sp), fg=c["ink"])
         top = max(range(N), key=sp.__getitem__)
         detail = f"{ZH[k]} {sp[k]:.0%} · {CLASSES[k]}"
@@ -647,6 +733,16 @@ class App:
             r["label"].config(fg=c["ink"] if i == k else c["muted"], font=(FONT, 10, "bold" if i == k else "normal"))
             r["pct"].config(fg=COLORS[i] if i == k else c["muted"], text=f"{sp[i]:.0%}")
 
+    def draw_conf(self, value, color):
+        cv = getattr(self, "conf_bar", None)
+        if cv is None:
+            return
+        cv.delete("all")
+        w = max(cv.winfo_width(), 60)
+        cv.create_polygon(rounded_points(0, 0, w, 6, 3), smooth=True, fill=self.c["line"], outline="")
+        if value > 0.01:
+            cv.create_polygon(rounded_points(0, 0, max(8, w * value), 6, 3), smooth=True, fill=color, outline="")
+
     def animate_bars(self):
         c = self.c
         for i, r in enumerate(self.rows):
@@ -656,12 +752,14 @@ class App:
             cv = r["bar"]
             w = max(cv.winfo_width(), 40)
             cv.delete("all")
-            cv.create_rectangle(0, 0, w, 10, fill=c["line"], outline="")
+            cv.create_oval(0, 0, 8, 8, fill=c["line"], outline="")
+            cv.create_rectangle(4, 0, w - 4, 8, fill=c["line"], outline="")
+            cv.create_oval(w - 8, 0, w, 8, fill=c["line"], outline="")
             if r["value"] > 0.004:
-                ww = max(10, w * r["value"])
-                cv.create_oval(0, 0, 10, 10, fill=COLORS[i], outline="")
-                cv.create_rectangle(5, 0, ww - 5, 10, fill=COLORS[i], outline="")
-                cv.create_oval(ww - 10, 0, ww, 10, fill=COLORS[i], outline="")
+                ww = max(8, w * r["value"])
+                cv.create_oval(0, 0, 8, 8, fill=COLORS[i], outline="")
+                cv.create_rectangle(4, 0, max(4, ww - 4), 8, fill=COLORS[i], outline="")
+                cv.create_oval(ww - 8, 0, ww, 8, fill=COLORS[i], outline="")
             r["drawn"] = r["value"]
 
     def draw_timeline(self):
@@ -697,6 +795,8 @@ class App:
             pts = pts_by.get(i, [])
             if len(pts) >= 2 and max(bottom - p[1] for p in pts) > 0.15 * (bottom - top):
                 cv.create_line(*[v for p in pts for v in p], fill=COLORS[i], width=2, smooth=True)
+        if not samples:
+            cv.create_text(W / 2, (top + bottom) / 2, text="开始识别后，这里会显示最近 90 秒的变化", fill=c["muted"], font=(FONT, 9))
         cv.create_text(30, bottom + 34, text=f"{start:.0f}s", anchor="w", fill=c["muted"], font=(FONT, 8))
         cv.create_text(W - 6, bottom + 34, text=f"{end:.0f}s", anchor="e", fill=c["muted"], font=(FONT, 8))
         x = 30
@@ -728,12 +828,12 @@ class App:
         if s and s["samples"]:
             stab = f'{s["stability"]:.0%}' if s["stability"] is not None else "样本不足"
             flips = f'{s["flips_per_min"]:.1f} 次/分' if s["flips_per_min"] is not None else "样本不足"
-            self.metrics.config(text=f'有效采样 {s["samples"]} · 时长 {s["duration"]:.0f} 秒 · 平均得分 {s["confidence"]:.0%}\n'
+            self.metrics.config(fg=self.c["ink"], text=f'有效采样 {s["samples"]} · 时长 {s["duration"]:.0f} 秒 · 平均得分 {s["confidence"]:.0%}\n'
                                      f'预测稳定度 {stab} · 标签切换 {flips}\n'
                                      f'表情占比 ' + "  ·  ".join(f"{z} {v:.0%}" for z, v in self.session.top_shares()) +
                                      f'\n\n{self.session.narrative()}')
         else:
-            self.metrics.config(text="暂无记录。开始识别后，这里会实时生成情绪画像与中文小结。")
+            self.metrics.config(text="暂无记录 · 开始识别或选择一张照片后，这里会实时生成七维情绪画像与中文小结。", fg=self.c["muted"])
 
     # ------------------------------------------------------------------ photo
     def open_image(self):
@@ -916,13 +1016,16 @@ class App:
 
     def open_settings(self):
         c = self.c
-        top = self.dialog("设置", 460, 560)
-        body = tk.Frame(top, bg=c["card"], padx=22, pady=18)
-        body.pack(fill="both", expand=True, padx=16, pady=16)
+        top = self.dialog("设置", 460, 600)
+        tk.Label(top, text="设置", font=(FONT, 16, "bold"), fg=c["ink"], bg=c["bg"]).pack(anchor="w", padx=22, pady=(16, 0))
+        tk.Label(top, text="识别、外观与耗电", font=(FONT, 9), fg=c["muted"], bg=c["bg"]).pack(anchor="w", padx=22)
+        body = tk.Frame(top, bg=c["card"], padx=20, pady=12)
+        body.pack(fill="both", expand=True, padx=16, pady=12)
         vars_ = {}
         def row(label, widget_fn):
             f = tk.Frame(body, bg=c["card"])
-            f.pack(fill="x", pady=8)
+            f.pack(fill="x", pady=7)
+            tk.Frame(body, bg=c["line"], height=1).pack(fill="x")
             tk.Label(f, text=label, font=(FONT, 10), fg=c["ink"], bg=c["card"], width=12, anchor="w").pack(side="left")
             widget_fn(f).pack(side="right")
         vars_["camera"] = tk.StringVar(value=str(self.settings.get("camera", 0)))
@@ -964,13 +1067,14 @@ class App:
 
     def open_history(self):
         c = self.c
-        top = self.dialog("历史记录", 560, 460)
-        tk.Label(top, text="历史记录", font=(FONT, 15, "bold"), fg=c["ink"], bg=c["bg"]).pack(anchor="w", padx=18, pady=(14, 4))
+        top = self.dialog("历史记录", 600, 500)
+        tk.Label(top, text="历史记录", font=(FONT, 16, "bold"), fg=c["ink"], bg=c["bg"]).pack(anchor="w", padx=20, pady=(16, 0))
+        tk.Label(top, text="双击打开报告 · 按住 Ctrl 选择两份记录进行对比", font=(FONT, 9), fg=c["muted"], bg=c["bg"]).pack(anchor="w", padx=20, pady=(0, 4))
         frame = tk.Frame(top, bg=c["card"])
         frame.pack(fill="both", expand=True, padx=16, pady=8)
-        lb = tk.Listbox(frame, font=(FONT, 10), bg=c["card"], fg=c["ink"], selectbackground=c["accent"], selectforeground=c["accent_fg"],
-                        relief="flat", highlightthickness=0, activestyle="none",selectmode="extended")
-        lb.pack(fill="both", expand=True, padx=8, pady=8)
+        lb = tk.Listbox(frame, font=(FONT, 11), bg=c["card"], fg=c["ink"], selectbackground=c["accent"], selectforeground=c["accent_fg"],
+                        relief="flat", highlightthickness=0, activestyle="none",selectmode="extended", bd=0)
+        lb.pack(fill="both", expand=True, padx=12, pady=12)
         folders = sorted((documents_root() / "reports").glob("*"), reverse=True)[:200]
         items = []
         for f in folders:
@@ -979,12 +1083,16 @@ class App:
                 s = data["summary"]
                 dom = s.get("dominant")
                 zh = ZH[CLASSES.index(dom)] if dom in CLASSES else (dom or "—")
-                lb.insert("end", f'{data["started"].replace("T", " ")}   {"摄像头" if data["mode"] == "camera" else "照片"}   {s["duration"]:.0f} 秒   主要：{zh}')
+                emo = EMOJI[CLASSES.index(dom)] if dom in CLASSES else "·"
+                lb.insert("end", f'  {emo}  {data.get("title") or "观察手记"} · 主要{zh}    {data["started"].replace("T", " ")[:16]} · {"摄像头" if data["mode"] == "camera" else "照片"} {s["duration"]:.0f} 秒')
                 items.append(f)
             except Exception:
                 continue
         if not items:
-            lb.insert("end", "还没有记录。停止识别后会自动保存报告。")
+            lb.insert("end", "")
+            lb.insert("end", "  还没有记录")
+            lb.insert("end", "  停止识别或识别一张照片后，会自动保存观察手记")
+            lb.config(fg=c["muted"])
         def open_sel(event=None):
             sel = lb.curselection()
             if sel and sel[0] < len(items):

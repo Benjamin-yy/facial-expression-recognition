@@ -1,8 +1,6 @@
 name: Build and validate EmoNexus 3.2
 on:
-  push:
-    branches: [release/v2.1]
-    paths: ['apps/v32/**','apps/android/**','apps/windows/**','docs/app.js','docs/index.html','docs/style.css','.github/workflows/build-v32.yml']
+  # 3.2 is published; superseded by build-v33.yml. Manual runs only.
   workflow_dispatch:
 permissions:
   contents: read

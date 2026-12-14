@@ -83,7 +83,7 @@ class MainActivity : AppCompatActivity() {
         private val FPS_CHOICES = intArrayOf(10, 15, 20)
         private val SMOOTH_NAMES = arrayOf("灵敏", "标准", "平稳")
         private val SMOOTH_STRENGTH = floatArrayOf(0.6f, 1f, 1.6f)
-        /** 3.2 ships exactly one model: the 3.1 fast (MobileFaceNet) model. */
+        /** 3.3 (like 3.2) ships exactly one model: the 3.1 fast (MobileFaceNet) model, byte-identical. */
         private const val MODEL_PRESET = "fast"
         /** Power saving keeps the same model and only lowers how often it runs. */
         private const val ECO_FPS = 5
@@ -113,6 +113,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var topLabel: TextView
     private lateinit var topSub: TextView
     private lateinit var topConf: TextView
+    private lateinit var topConfBar: PillBar
     private lateinit var stateChip: TextView
     private lateinit var fpsTag: TextView
     private lateinit var status: TextView
@@ -208,6 +209,8 @@ class MainActivity : AppCompatActivity() {
         topLabel = findViewById(R.id.topLabel)
         topSub = findViewById(R.id.topSub)
         topConf = findViewById(R.id.topConf)
+        topConfBar = findViewById(R.id.topConfBar)
+        topConfBar.color = ContextCompat.getColor(this, R.color.accent)
         stateChip = findViewById(R.id.stateChip)
         fpsTag = findViewById(R.id.fpsTag)
         status = findViewById(R.id.status)
@@ -357,6 +360,7 @@ class MainActivity : AppCompatActivity() {
             topEmoji.text = "🙂"
             lastTop = -1
             topConf.text = ""
+            topConfBar.animateTo(0f)
             stateChip.visibility = View.GONE
             rows.forEach { row -> animateRow(row, 0f) }
             highlight(-1, secondary, labelColor)
@@ -371,7 +375,10 @@ class MainActivity : AppCompatActivity() {
             topEmoji.backgroundTintList = ColorStateList.valueOf(if (uncertain) ContextCompat.getColor(this, R.color.fill) else
                 Color.argb(60, Color.red(emoColors[k]), Color.green(emoColors[k]), Color.blue(emoColors[k])))
             topConf.setTextColor(if (uncertain) secondary else emoColors[k])
+            topConfBar.color = if (uncertain) secondary else emoColors[k]
             topLabel.animate().cancel(); topLabel.alpha = .35f; topLabel.animate().alpha(1f).setDuration(220).start()
+            topEmoji.animate().cancel(); topEmoji.scaleX = .82f; topEmoji.scaleY = .82f
+            topEmoji.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(OvershootInterpolator(2.2f)).start()
             lastTop = if (uncertain) -2 else k
         }
         topLabel.text = Stabilizer.headline(r)
@@ -379,6 +386,7 @@ class MainActivity : AppCompatActivity() {
         for (i in probs.indices) if (probs[i] > probs[top]) top = i
         topSub.text = cfg.classes[k]
         topConf.text = "${(probs[k] * 100).roundToInt()}%"
+        topConfBar.animateTo(if (uncertain) 0f else probs[k])
         val chip = ""
         stateChip.text = chip; stateChip.visibility = if (chip.isEmpty()) View.GONE else View.VISIBLE
     }
@@ -396,7 +404,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun animateRow(r: Row, target: Float) {
-        if (kotlin.math.abs(r.bar.value - target) >= .003f) r.bar.value = target
+        r.bar.animateTo(target)
         val value = (target * 100).roundToInt().toString() + "%"
         if (r.pct.text.toString() != value) r.pct.text = value
     }
@@ -411,6 +419,7 @@ class MainActivity : AppCompatActivity() {
         stateChip.visibility = View.GONE
         faceOverlay.clear()
         topConf.text = ""
+        topConfBar.animateTo(0f)
         rows.forEach { animateRow(it, 0f) }
         highlight(-1, ContextCompat.getColor(this, R.color.label_secondary), ContextCompat.getColor(this, R.color.label))
         showResultCard(false)
@@ -424,8 +433,8 @@ class MainActivity : AppCompatActivity() {
             setGravity(Gravity.BOTTOM)
         }
 
-        val version = (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { null }) ?: "3.2"
-        d.findViewById<TextView>(R.id.aboutVersion)?.text = "EmoNexus · 版本 $version"
+        val version = (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { null }) ?: "3.3"
+        d.findViewById<TextView>(R.id.aboutVersion)?.text = "版本 $version"
         val bytes = try { assets.openFd("model/models/mbf/emotion.onnx").use { it.length } } catch (_: Exception) { -1L }
         d.findViewById<TextView>(R.id.aboutModel)?.text = cfg.name + " · 极速模型（唯一）\n" +
             "输入 ${cfg.inputs.firstOrNull()?.second ?: 112}px" + (if (bytes > 0) " · %.2f MB".format(Locale.ROOT, bytes / 1048576.0) else "") +
@@ -732,7 +741,7 @@ class MainActivity : AppCompatActivity() {
     private fun refreshPortrait() {
         timelineView.log = sessionLog; portraitView.log = sessionLog
         val s = sessionLog?.summary()
-        portraitStats.text = if (s == null || s.n == 0) "暂无记录"
+        portraitStats.text = if (s == null || s.n == 0) "暂无记录 · 开始识别或选择一张照片后，这里会生成本次的七维情绪画像与小结"
             else "有效采样 " + s.n + " 次  ·  观察 " + "%.1f".format(Locale.ROOT,s.duration) + " 秒\n平均得分 " +
                 "%.0f%%".format(Locale.ROOT,s.confidence*100) + "  ·  预测稳定度 " +
                 (s.stability?.let { "%.0f%%".format(Locale.ROOT,it*100) } ?: "—") + "  ·  标签切换 " +
@@ -858,7 +867,8 @@ class MainActivity : AppCompatActivity() {
     private fun showSettings() {
         val dp = resources.displayMetrics.density
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding((22*dp).toInt(), (8*dp).toInt(), (22*dp).toInt(), 0) }
-        fun title(t: String) = TextView(this).apply { text = t; textSize = 13f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.label_secondary)); setPadding(0, (14*dp).toInt(), 0, (6*dp).toInt()) }
+        fun title(t: String) = TextView(this).apply { text = t; textSize = 13f; setTypeface(null, Typeface.BOLD); letterSpacing = .04f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.accent)); setPadding(0, (16*dp).toInt(), 0, (4*dp).toInt()) }
         fun group(options: Array<String>, selected: Int): android.widget.RadioGroup = android.widget.RadioGroup(this).apply {
             orientation = android.widget.RadioGroup.HORIZONTAL
             options.forEachIndexed { i, o -> addView(android.widget.RadioButton(this@MainActivity).apply { text = o; id = 1000 + i; isChecked = i == selected }) }
@@ -930,7 +940,7 @@ class MainActivity : AppCompatActivity() {
         capture.layoutParams=LinearLayout.LayoutParams(if(wide)0 else -1,-2,if(wide)1.4f else 0f).apply { marginEnd=if(wide)gap else 0 }
         insights.layoutParams=LinearLayout.LayoutParams(if(wide)0 else -1,-2,if(wide)1f else 0f)
         // Camera as large as possible: everything except header, result bar and controls
-        val chrome=(56+20+72+76+24)*density
+        val chrome=(56+20+84+80+24)*density
         val maxH=max(200*density,height-chrome)
         val previewHeight=if(wide) maxH else minOf(available*4f/3f,maxH)
         findViewById<View>(R.id.previewCard).layoutParams.let { it.height=previewHeight.toInt();findViewById<View>(R.id.previewCard).layoutParams=it }

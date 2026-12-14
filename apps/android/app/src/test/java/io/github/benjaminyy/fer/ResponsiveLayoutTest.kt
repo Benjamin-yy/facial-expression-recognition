@@ -52,6 +52,13 @@ class ResponsiveLayoutTest {
                 activity.findViewById<LinearLayout>(R.id.contentColumns).orientation)
             activity.findViewById<View>(R.id.navInsights).performClick();layout();layout()
             assertEquals(View.VISIBLE,activity.findViewById<View>(R.id.insightsColumn).visibility)
+            if(w<700) {
+                val insights=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+                decor.draw(Canvas(insights))
+                val folder=File("build/reports/ui").apply { mkdirs() }
+                File(folder,"android-"+w+"x"+h+"-insights.png").outputStream().use { insights.compress(Bitmap.CompressFormat.PNG,100,it) }
+                insights.recycle()
+            }
             activity.findViewById<View>(R.id.navLive).performClick();layout();layout()
             val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
             decor.draw(Canvas(bitmap))

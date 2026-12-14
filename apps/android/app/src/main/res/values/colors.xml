@@ -14,7 +14,8 @@
     <color name="fill_pressed">#33787880</color>
     <color name="accent">#6366D9</color>
     <color name="on_accent">#FFFFFF</color>
-    <color name="danger">#FF3B30</color>
+    <color name="danger">#E5737A</color>
+    <color name="accent_soft">#1F6366D9</color>
 
     <color name="emo_happy">#DFB968</color>
     <color name="emo_sad">#7D9FC4</color>

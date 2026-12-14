@@ -192,7 +192,7 @@ class EmotionSession:
         return "".join(lines)
 
     def payload(self):
-        return dict(version="3.2", title=self.title, markers=self.markers, started=self.started, mode=self.mode, model=self.model,
+        return dict(version="3.3", title=self.title, markers=self.markers, started=self.started, mode=self.mode, model=self.model,
                     classes=CLASSES, summary=self.summary(), narrative=self.narrative(), timeline=self.samples)
 
     def mark(self, label="关键时刻"):

@@ -104,7 +104,7 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
     fun json(): String {
         val s = summary()
         fun arr(p: FloatArray) = JSONArray(p.map { it.toDouble() })
-        return JSONObject().put("version", "3.2").put("title", title).put("markers", JSONArray(markers.map { JSONObject().put("t",it.t).put("label",it.label) })).put("started", started).put("mode", mode).put("model", model)
+        return JSONObject().put("version", "3.3").put("title", title).put("markers", JSONArray(markers.map { JSONObject().put("t",it.t).put("label",it.label) })).put("started", started).put("mode", mode).put("model", model)
             .put("classes", JSONArray(EmotionArt.CLASSES)).put("samples", s.n).put("duration", s.duration)
             .put("mean_probabilities", arr(s.means)).put("label_shares", arr(s.shares))
             .put("mean_confidence", s.confidence).put("switches", s.switches).put("label_switches", s.labelSwitches)
@@ -251,5 +251,10 @@ class EmotionChart(context: Context, private val radarMode: Boolean = false): Vi
         val line = if (night) Color.rgb(45,48,68) else Color.rgb(226,229,239)
         if(radarMode) EmotionArt.radar(canvas,RectF(0f,0f,width.toFloat(),height.toFloat()),log?.summary()?.means ?: FloatArray(EmotionArt.N),label,line)
         else EmotionArt.timeline(canvas,RectF(0f,6f,width.toFloat(),height-30f),log,true,label,line)
+        if (!radarMode && log?.samples.isNullOrEmpty()) {
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = label; textAlign = android.graphics.Paint.Align.CENTER
+                textSize = 13f * resources.displayMetrics.scaledDensity }
+            canvas.drawText("开始识别后，这里会显示最近 90 秒的变化", width / 2f, (height - 30f) * .42f, p)
+        }
     }
 }

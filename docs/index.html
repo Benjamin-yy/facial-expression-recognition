@@ -3,81 +3,120 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>灵犀 EmoNexus</title>
-<meta name="description" content="灵犀EmoNexus：实时七类表情识别、观察手记与情绪变化回看。" />
-<link rel="icon" href="favicon.ico?v=32" sizes="any" />
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=32" />
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=32" />
+<title>灵犀 EmoNexus 3.3 · 本机实时表情识别</title>
+<meta name="description" content="灵犀EmoNexus 3.3：实时七类表情识别、观察计时、情绪画像与时间轴回看。全部在本机运行，画面不上传。" />
+<link rel="icon" href="favicon.ico?v=33" sizes="any" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=33" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=33" />
 <meta name="theme-color" content="#F4F5FB" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#12131C" media="(prefers-color-scheme: dark)" />
-<link rel="stylesheet" href="style.css?v=32" />
+<link rel="stylesheet" href="style.css?v=33" />
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-history" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4.5v4h4M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.6 7.6 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.4 1 2-3.4Z"/></symbol>
+  <symbol id="i-theme" viewBox="0 0 24 24"><path fill="currentColor" d="M20.2 14.6A8.5 8.5 0 0 1 9.4 3.8a8.5 8.5 0 1 0 10.8 10.8Z"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13.2" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-flip" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 12a8 8 0 0 1 13.7-5.6M20 12a8 8 0 0 1-13.7 5.6M17.5 3v3.6h-3.6M6.5 21v-3.6h3.6"/></symbol>
+  <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10" r="1.6" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="m4 17 4.5-4.5 3.5 3.5 3-3 5 5"/></symbol>
+  <symbol id="i-shot" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-report" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M8.5 16v-3M12 16V9M15.5 16v-5"/></symbol>
+  <symbol id="i-android" viewBox="0 0 24 24"><path fill="currentColor" d="M7.2 9h9.6a1.2 1.2 0 0 1 1.2 1.2v6.6a1.2 1.2 0 0 1-1.2 1.2H16v2.2a1.2 1.2 0 0 1-2.4 0V18h-3.2v2.2a1.2 1.2 0 0 1-2.4 0V18h-.8A1.2 1.2 0 0 1 6 16.8v-6.6A1.2 1.2 0 0 1 7.2 9Zm-3 0a1.2 1.2 0 0 1 1.2 1.2v5a1.2 1.2 0 0 1-2.4 0v-5A1.2 1.2 0 0 1 4.2 9Zm15.6 0a1.2 1.2 0 0 1 1.2 1.2v5a1.2 1.2 0 0 1-2.4 0v-5A1.2 1.2 0 0 1 19.8 9ZM6.1 8a6 6 0 0 1 11.8 0Zm3.4-2.2a.7.7 0 1 0 0-1.4.7.7 0 0 0 0 1.4Zm5 0a.7.7 0 1 0 0-1.4.7.7 0 0 0 0 1.4Z"/></symbol>
+  <symbol id="i-windows" viewBox="0 0 24 24"><path fill="currentColor" d="M3 5.3 10.4 4.3v7.1H3Zm8.4-1.1L21 3v8.4h-9.6ZM3 12.6h7.4v7.1L3 18.7Zm8.4 0H21V21l-9.6-1.3Z"/></symbol>
+</svg>
+
 <header class="top">
-  <div class="brand"><img src="icon-192.png?v=32" alt="" width="34" height="34" /><div><b>灵犀</b><span>EmoNexus</span></div></div>
+  <a class="brand" href="#top" aria-label="灵犀 EmoNexus"><img src="icon-192.png?v=33" alt="" width="34" height="34" /><div><b>灵犀</b><span>EmoNexus</span></div></a>
   <div class="actions">
     <div class="seg" id="presetSeg" title="同一模型：省电只降低识别频率"><button data-p="fast" class="on">极速</button><button data-p="eco">省电</button></div>
-    <button class="icon" id="historyBtn" title="历史记录">⟲</button>
-    <button class="icon" id="settingsBtn" title="设置">⚙</button>
-    <button class="icon" id="themeBtn" title="深色 / 浅色">◐</button>
+    <button class="icon" id="historyBtn" title="历史记录" aria-label="历史记录"><svg><use href="#i-history"/></svg></button>
+    <button class="icon" id="settingsBtn" title="设置" aria-label="设置"><svg><use href="#i-gear"/></svg></button>
+    <button class="icon" id="themeBtn" title="深色 / 浅色" aria-label="切换深色或浅色"><svg><use href="#i-theme"/></svg></button>
   </div>
 </header>
 
-<main class="layout">
+<section class="hero" id="top">
+  <div class="hero-text">
+    <span class="eyebrow">全新 3.3 · 更清爽的界面</span>
+    <h1>看见每一个<br class="br-m" />表情的变化</h1>
+    <p class="lede">七类表情实时识别、观察计时、情绪画像与时间轴回看。全部在本机运行，画面不会上传。</p>
+    <div class="cta">
+      <a class="cta-btn primary" href="#app">在网页中试用</a>
+      <a class="cta-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.3/EmoNexus-Android.apk?v=33"><svg><use href="#i-android"/></svg>Android 版</a>
+      <a class="cta-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.3/EmoNexus-Windows-x64.zip?v=33"><svg><use href="#i-windows"/></svg>Windows 版</a>
+    </div>
+    <ul class="facts"><li>本机推理</li><li>单一极速模型</li><li>七类表情</li><li>可离线使用</li></ul>
+  </div>
+  <div class="hero-art" aria-hidden="true">
+    <div class="orb"><img src="icon-192.png?v=33" alt="" width="112" height="112" /></div>
+    <div class="float f1"><i style="background:#eeb44f"></i>开心 <b>86%</b></div>
+    <div class="float f2"><i style="background:#9aa3b5"></i>平静 <b>72%</b></div>
+  </div>
+</section>
+
+<main class="layout" id="app">
   <section class="stage-col">
     <div class="observation"><select id="sessionMode" aria-label="观察方式"><option value="0">日常观察</option><option value="30">专注片刻 · 30 秒</option><option value="60">演讲练习 · 60 秒</option><option value="180">深度观察 · 3 分钟</option></select><span class="timer" id="timer" hidden></span><button id="markBtn">＋ 标记</button></div>
-<div class="stage" id="stage">
+    <div class="stage" id="stage">
       <video id="video" playsinline muted></video>
       <img id="still" alt="" hidden />
       <canvas id="overlay"></canvas>
-      <div class="placeholder" id="placeholder"><div class="ph-icon">◉</div><p>开启摄像头，记录此刻</p><small>也可以“选择照片”识别一张图片 · 画面只在本机处理，不会上传</small></div>
+      <div class="placeholder" id="placeholder"><div class="ph-icon"><svg><use href="#i-camera"/></svg></div><p>开启摄像头，记录此刻</p><small>也可以“选择照片”识别一张图片 · 画面只在本机处理，不会上传</small></div>
       <span class="fps" id="fps" hidden></span>
     </div>
     <div class="result" id="result">
       <div class="dot" id="dot">🙂</div>
       <div class="rtext"><div class="head" id="head">正在加载模型…</div><div class="sub" id="sub">画面只在本机处理，不会上传</div></div>
       <span class="chip" id="chip" hidden></span>
-      <div class="conf" id="conf"></div>
+      <div class="ring empty" id="ring"><div class="conf" id="conf"></div></div>
     </div>
     <div class="toolbar">
-      <button id="startBtn" class="primary" disabled>开启摄像头</button>
-      <button id="switchBtn" disabled>切换镜头</button>
-      <label class="btn">选择照片<input type="file" id="fileInput" accept="image/*" hidden /></label>
-      <button id="shotBtn">截图保存</button>
-      <button id="reportBtn">分析报告</button>
+      <button id="startBtn" class="primary" disabled><svg><use href="#i-camera"/></svg><span>开启摄像头</span></button>
+      <button id="switchBtn" disabled><svg><use href="#i-flip"/></svg><span>切换镜头</span></button>
+      <label class="btn"><svg><use href="#i-photo"/></svg><span>选择照片</span><input type="file" id="fileInput" accept="image/*" hidden /></label>
+      <button id="shotBtn"><svg><use href="#i-shot"/></svg><span>截图保存</span></button>
+      <button id="reportBtn"><svg><use href="#i-report"/></svg><span>分析报告</span></button>
     </div>
     <p class="status" id="status"></p>
   </section>
 
   <aside class="side">
     <div class="tabs" id="tabs"><button data-t="live" class="on">实时</button><button data-t="timeline">时间轴</button><button data-t="portrait">画像</button></div>
-    <div class="card tab" id="tab-live"><h3>表情分布</h3><ul class="bars" id="bars"></ul><p class="meta" id="meta"></p></div>
-    <div class="card tab" id="tab-timeline" hidden><h3>实时情绪时间轴</h3><p class="hint">最近 90 秒 · 色条为显示标签，曲线为其概率</p><canvas id="timeline" height="220"></canvas><div class="legend" id="legend"></div></div>
-    <div class="card tab" id="tab-portrait" hidden><h3>本次情绪画像</h3><canvas id="radar" height="260"></canvas><p class="metrics" id="metrics">暂无记录</p><div class="export-row"><button id="csvBtn">导出时间轴 CSV</button></div></div>
+    <div class="card tab" id="tab-live"><div class="card-head"><h3>表情分布</h3><span class="tag">七类 · 实时</span></div><ul class="bars" id="bars"></ul><p class="meta" id="meta"></p></div>
+    <div class="card tab" id="tab-timeline" hidden><div class="card-head"><h3>实时情绪时间轴</h3><span class="tag">最近 90 秒</span></div><p class="hint">色条为显示标签，曲线为其概率</p><canvas id="timeline" height="220"></canvas><div class="legend" id="legend"></div></div>
+    <div class="card tab" id="tab-portrait" hidden><div class="card-head"><h3>本次情绪画像</h3></div><canvas id="radar" height="260"></canvas><p class="metrics" id="metrics">暂无记录</p><div class="export-row"><button id="csvBtn">导出时间轴 CSV</button></div></div>
   </aside>
 </main>
 
-<section class="downloads card">
-  <h3>本地应用 3.2（单一极速模型、可离线）</h3>
+<section class="downloads" id="download">
+  <div class="dl-head"><h2>下载本地应用 3.3</h2><p>单一极速模型，离线可用；覆盖安装即可升级，历史记录保留。</p></div>
   <div class="dl">
-    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.2/EmoNexus-Windows-x64.zip?v=32">Windows 版 · ZIP</a>
-    <a class="dl-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.2/EmoNexus-Android.apk?v=32">Android 版 · APK</a>
-    <a class="dl-more" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases" target="_blank" rel="noopener">全部版本</a>
+    <a class="dl-card" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.3/EmoNexus-Android.apk?v=33">
+      <span class="dl-ic"><svg><use href="#i-android"/></svg></span><span class="dl-t"><b>Android 版</b><small>EmoNexus-Android.apk · Android 7.0 及以上</small></span><span class="dl-go">下载</span></a>
+    <a class="dl-card" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.3/EmoNexus-Windows-x64.zip?v=33">
+      <span class="dl-ic"><svg><use href="#i-windows"/></svg></span><span class="dl-t"><b>Windows 版</b><small>EmoNexus-Windows-x64.zip · 解压后打开 EmoNexus.exe</small></span><span class="dl-go">下载</span></a>
   </div>
+  <a class="dl-more" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases" target="_blank" rel="noopener">全部版本与发布说明 ↗</a>
 </section>
 
-<section class="about card"><h3>灵犀 EmoNexus</h3><p>七类表情，汇成一份观察手记。</p><a href="https://github.com/Benjamin-yy/facial-expression-recognition" target="_blank" rel="noopener">项目与版本记录 ↗</a></section>
+<section class="about card"><h3>灵犀 EmoNexus</h3><p>七类表情，汇成一份观察手记。识别结果只是模型输出，不代表真实情绪。</p><a href="https://github.com/Benjamin-yy/facial-expression-recognition" target="_blank" rel="noopener">项目与版本记录 ↗</a></section>
 
 <dialog id="settings" class="sheet">
   <form method="dialog">
     <h3>设置</h3>
-    <label>最高帧率 <select id="setFps"><option>10</option><option selected>15</option><option>20</option><option>30</option></select></label>
-    <label>平滑程度 <select id="setSmooth"><option value="0.6">灵敏</option><option value="1" selected>标准</option><option value="1.6">平稳</option></select></label>
-    <label class="row">多人识别（最多 3 人） <input type="checkbox" id="setMulti" /></label>
-    <label class="row">省电（同一模型，每秒最多 5 次） <input type="checkbox" id="setEco" /></label>
-    <label class="row">识别时保持屏幕常亮 <input type="checkbox" id="setAwake" checked /></label>
+    <p class="group-title">识别</p>
+    <div class="group">
+      <label>最高帧率 <select id="setFps"><option>10</option><option selected>15</option><option>20</option><option>30</option></select></label>
+      <label>平滑程度 <select id="setSmooth"><option value="0.6">灵敏</option><option value="1" selected>标准</option><option value="1.6">平稳</option></select></label>
+      <label class="row">多人识别（最多 3 人） <input type="checkbox" class="switch" id="setMulti" /></label>
+    </div>
+    <p class="group-title">耗电与屏幕</p>
+    <div class="group">
+      <label class="row">省电（同一模型，每秒最多 5 次） <input type="checkbox" class="switch" id="setEco" /></label>
+      <label class="row">识别时保持屏幕常亮 <input type="checkbox" class="switch" id="setAwake" checked /></label>
+    </div>
     <p class="hint" id="modelInfo">模型：EmotiEffLib MobileFaceNet（极速，唯一）· 仅在本机运行</p>
-    
     <menu><button value="ok" class="primary">完成</button></menu>
   </form>
 </dialog>
@@ -90,11 +129,11 @@
   </form>
 </dialog>
 
-<footer>© Benjamin-yy · 灵犀 EmoNexus 3.2</footer>
+<footer>© Benjamin-yy · 灵犀 EmoNexus 3.3 · 画面只在本机处理</footer>
 
 <link rel="preload" href="vendor/ort/ort-wasm-simd-threaded.wasm" as="fetch" type="application/wasm" crossorigin />
 <script src="coi-serviceworker.min.js"></script>
 <script src="vendor/ort/ort.wasm.min.js"></script>
-<script type="module" src="app.js?v=32"></script>
+<script type="module" src="app.js?v=33"></script>
 </body>
 </html>

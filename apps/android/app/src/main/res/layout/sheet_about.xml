@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/card_surface" android:padding="28dp" android:orientation="vertical" android:gravity="center_horizontal">
- <ImageView android:layout_width="68dp" android:layout_height="68dp" android:src="@drawable/splash_icon" android:contentDescription="@null"/>
- <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="灵犀EmoNexus" android:textSize="23sp" android:textStyle="bold" android:textColor="@color/label" android:layout_marginTop="14dp"/>
- <TextView android:id="@+id/aboutVersion" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/label_secondary" android:textSize="13sp" android:layout_marginTop="4dp"/>
- <TextView android:id="@+id/aboutModel" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:lineSpacingExtra="5dp" android:textColor="@color/label_secondary" android:textSize="13sp" android:layout_marginTop="20dp"/>
- <TextView android:id="@+id/aboutDone" android:layout_width="match_parent" android:layout_height="48dp" android:background="@drawable/control_primary" android:gravity="center" android:text="完成" android:textColor="@color/on_accent" android:textSize="16sp" android:layout_marginTop="24dp"/>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="12dp">
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/card_surface" android:paddingStart="24dp" android:paddingEnd="24dp" android:paddingTop="10dp" android:paddingBottom="22dp" android:orientation="vertical" android:gravity="center_horizontal">
+ <View android:layout_width="36dp" android:layout_height="5dp" android:background="@drawable/chip_bg" android:layout_marginBottom="18dp"/>
+ <ImageView android:layout_width="72dp" android:layout_height="72dp" android:src="@drawable/splash_icon" android:contentDescription="@null"/>
+ <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="灵犀EmoNexus" android:textSize="23sp" android:textStyle="bold" android:textColor="@color/label" android:layout_marginTop="12dp"/>
+ <TextView android:id="@+id/aboutVersion" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/accent" android:textSize="13sp" android:layout_marginTop="6dp" android:background="@drawable/chip_accent" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="3dp" android:paddingBottom="3dp"/>
+ <TextView android:id="@+id/aboutModel" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:lineSpacingExtra="5dp" android:textColor="@color/label_secondary" android:textSize="13sp" android:layout_marginTop="18dp" android:background="@drawable/chip_bg" android:padding="14dp"/>
+ <TextView android:id="@+id/aboutDone" android:layout_width="match_parent" android:layout_height="50dp" android:background="@drawable/control_primary" android:gravity="center" android:text="完成" android:textColor="@color/on_accent" android:textSize="16sp" android:textStyle="bold" android:layout_marginTop="20dp"/>
 </LinearLayout>
+</FrameLayout>

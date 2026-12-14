@@ -8,6 +8,25 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">@bool/light_bars</item>
+        <item name="alertDialogTheme">@style/AppAlert</item>
+    </style>
+
+    <!-- 3.3: rounded, accent-coloured dialogs consistent with the cards -->
+    <style name="AppAlert" parent="Theme.AppCompat.DayNight.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="colorAccent">@color/accent</item>
+        <item name="colorControlActivated">@color/accent</item>
+        <item name="android:textColorPrimary">@color/label</item>
+        <item name="buttonBarPositiveButtonStyle">@style/AppAlertButton.Positive</item>
+        <item name="buttonBarNegativeButtonStyle">@style/AppAlertButton</item>
+    </style>
+    <style name="AppAlertButton" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:textColor">@color/label_secondary</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+    <style name="AppAlertButton.Positive">
+        <item name="android:textColor">@color/accent</item>
+        <item name="android:textStyle">bold</item>
     </style>
 
     <!-- 启动页（SplashScreen API，Android 12 以下由 core-splashscreen 兼容） -->
@@ -41,7 +60,7 @@
         <item name="android:background">@drawable/control_segment</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
-        <item name="android:paddingTop">8dp</item>
-        <item name="android:paddingBottom">6dp</item>
+        <item name="android:paddingTop">9dp</item>
+        <item name="android:paddingBottom">7dp</item>
     </style>
 </resources>

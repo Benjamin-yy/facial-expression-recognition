@@ -17,6 +17,24 @@ class PillBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
     var value = 0f
         set(v) { field = v.coerceIn(0f, 1f); invalidate() }
 
+    private var animator: android.animation.ValueAnimator? = null
+    private var target = 0f
+    /** 3.3: glide to a new value instead of jumping (Apple-like easing). */
+    fun animateTo(v: Float) {
+        val t = v.coerceIn(0f, 1f)
+        if (kotlin.math.abs(t - target) < .003f && animator?.isRunning != true && kotlin.math.abs(value - t) < .003f) return
+        target = t
+        animator?.cancel()
+        if (!isAttachedToWindow || !isShown) { value = t; return }
+        animator = android.animation.ValueAnimator.ofFloat(value, t).apply {
+            duration = 220
+            interpolator = android.view.animation.DecelerateInterpolator(1.6f)
+            addUpdateListener { value = it.animatedValue as Float }
+            start()
+        }
+    }
+    override fun onDetachedFromWindow() { animator?.cancel(); super.onDetachedFromWindow() }
+
     var color: Int = Color.GRAY
         set(c) {
             field = c
