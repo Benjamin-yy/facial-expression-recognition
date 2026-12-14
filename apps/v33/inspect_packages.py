@@ -26,7 +26,8 @@ def inspect(path, prefix, android=False):
             found = [n for n in names if n.endswith("assets/report.html")]
             assert len(found) == 1, (path, found)
             report = z.read(found[0])
-        assert report == (ROOT / "apps/shared/report.html").read_bytes(), (path, "packaged report template differs from apps/shared/report.html")
+        norm = lambda b: b.replace(b"\r\n", b"\n")  # Windows runners check out text with CRLF
+        assert norm(report) == norm((ROOT / "apps/shared/report.html").read_bytes()), (path, "packaged report template differs from apps/shared/report.html")
     size = Path(path).stat().st_size
     old = V31_SIZES[Path(path).name]
     assert size < old, (path, "package must be smaller than 3.1", size, old)
