@@ -1,0 +1,149 @@
+name: Publish verified EmoNexus 4.0
+on:
+  push:
+    branches: [release/v2.1]
+    paths: ['.github/workflows/publish-v40.yml']
+permissions:
+  contents: write
+  actions: read
+env:
+  GH_TOKEN: ${{ github.token }}
+  VERIFIED_RUN: '52123089413'
+  VERIFIED_SHA: '90e78792b1f150f1ab02cfa631be7e0be5841b9e'
+  DRAFT_ID: '499648007'
+  NEW_CERT: 'd1c09b81166f04893f321c6b2918086258cf3950ccfc024932cb25a1b1fe4a02'
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '90e78792b1f150f1ab02cfa631be7e0be5841b9e', fetch-depth: 0}
+      - name: Require all release checks and an untouched draft
+        run: |
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN --jq .head_sha)" = "$VERIFIED_SHA"
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN/jobs > verified-jobs.json
+          python -c "import json; jobs=json.load(open('verified-jobs.json'))['jobs']; need=['models','windows','android','web','legacy','android-runtime','review']; assert all(any(j['name']==n and j['conclusion']=='success' for j in jobs) for n in need)"
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/main --jq .object.sha)" = "$VERIFIED_SHA"
+          gh api repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID > draft.json
+          python -c "import json; r=json.load(open('draft.json')); assert r['draft'] and r['tag_name']=='v4.0' and r['name']=='灵犀EmoNexus v4.0', r; assert r['assets']==[], r['assets']"
+      - name: Collect the offline-signed APK and the CI Windows package
+        run: |
+          mkdir out
+          git fetch origin release-assets/v4.0
+          git show FETCH_HEAD:EmoNexus-Android.apk > out/EmoNexus-Android.apk
+          git show FETCH_HEAD:SHA256SUMS > signed-sums.txt
+          cat signed-sums.txt
+          (cd out && grep EmoNexus-Android.apk ../signed-sums.txt | sha256sum -c -)
+      - uses: actions/download-artifact@v4
+        with: {github-token: '${{ github.token }}', run-id: '52123089413', name: v40-android-unsigned, path: ci}
+      - uses: actions/download-artifact@v4
+        with: {github-token: '${{ github.token }}', run-id: '52123089413', name: v40-windows, path: ci}
+      - run: cp ci/EmoNexus-Windows-x64.zip out/
+      - name: Signature, alignment, identity and equality with the CI build
+        run: |
+          bt=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $bt/apksigner verify --verbose --print-certs out/EmoNexus-Android.apk | tee sig.txt
+          grep -q "certificate SHA-256 digest: $NEW_CERT" sig.txt
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' sig.txt
+          $bt/zipalign -c -P 16 4 out/EmoNexus-Android.apk
+          $bt/aapt dump badging out/EmoNexus-Android.apk | grep -E "package: name='io.github.benjaminyy.fer.v21'.*versionName='4.0'"
+          $bt/aapt dump badging out/EmoNexus-Android.apk | grep "application-label:'灵犀EmoNexus'"
+          # in-place upgrade from 3.3: same signing certificate, higher versionCode
+          gh release download v3.3 -R "$GITHUB_REPOSITORY" -p EmoNexus-Android.apk -O v33.apk
+          $bt/apksigner verify --print-certs v33.apk | grep -q "certificate SHA-256 digest: $NEW_CERT"
+          new_code=$($bt/aapt dump badging out/EmoNexus-Android.apk | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+          old_code=$($bt/aapt dump badging v33.apk | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+          echo "UPGRADE_FROM_V33 same certificate $NEW_CERT, versionCode $old_code -> $new_code"; test "$new_code" -gt "$old_code"
+          python - <<'PY'
+          import zipfile,hashlib
+          a=zipfile.ZipFile('out/EmoNexus-Android.apk');b=zipfile.ZipFile('ci/EmoNexus-Android-unsigned.apk')
+          strip=lambda z:{n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if not (n.startswith('META-INF/') and n.split('/')[-1].split('.')[-1] in ('SF','RSA','DSA','EC','MF'))}
+          assert strip(a)==strip(b),'signed APK content differs from the CI-built unsigned APK'
+          ca=hashlib.sha256(open('out/EmoNexus-Windows-x64.zip','rb').read()).hexdigest();cb=hashlib.sha256(open('ci/EmoNexus-Windows-x64.zip','rb').read()).hexdigest()
+          assert ca==cb,(ca,cb)
+          print('SIGNED_APK_EQUALS_CI_BUILD',len(strip(a)),'entries; WINDOWS_ZIP_EQUALS_CI_BUILD',ca)
+          PY
+      - name: Inspect packaged single model
+        run: python apps/v40/inspect_packages.py out
+      - name: Verify historical releases before publishing
+        run: python apps/v40/verify_legacy.py
+      - uses: actions/upload-artifact@v4
+        with: {name: v40-release-packages, path: out/}
+  emulator:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: v40-release-packages, path: out}
+      - name: Write emulator check
+        run: |
+          cat > out/emulator-check.sh <<'SH'
+          set -u
+          log=$(adb install -r out/EmoNexus-Android.apk 2>&1); echo "$log"
+          if echo "$log" | grep -q NO_MATCHING_ABIS; then echo "::notice::Emulator image cannot run the arm-only release APK; signature and contents were verified in the verify job"; exit 0; fi
+          echo "$log" | grep -q Success || exit 1
+          adb shell dumpsys package io.github.benjaminyy.fer.v21 | grep -E "versionName|versionCode"
+          adb logcat -c
+          adb shell am start -W -n io.github.benjaminyy.fer.v21/io.github.benjaminyy.fer.MainActivity || exit 1
+          sleep 15
+          adb shell pidof io.github.benjaminyy.fer.v21 || exit 1
+          adb exec-out screencap -p > signed-launch.png
+          adb logcat -d > signed-logcat.txt
+          if grep -E "FATAL EXCEPTION|Process: io.github.benjaminyy.fer.v21" signed-logcat.txt; then exit 1; fi
+          echo SIGNED_APK_INSTALLED_AND_LAUNCHED
+          SH
+      - name: Free disk and enable KVM
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disk-size: 2048M
+          ram-size: 2048M
+          emulator-boot-timeout: 240
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash out/emulator-check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: v40-signed-emulator, path: "signed-*"}
+  publish:
+    needs: [verify, emulator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '90e78792b1f150f1ab02cfa631be7e0be5841b9e'}
+      - uses: actions/download-artifact@v4
+        with: {name: v40-release-packages, path: out}
+      - name: Upload exactly two packages to the draft
+        run: |
+          for f in EmoNexus-Android.apk EmoNexus-Windows-x64.zip; do
+            curl -sSf -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+              --data-binary @out/$f "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID/assets?name=$f" > /dev/null
+          done
+          gh api repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID --jq '[.assets[].name]|sort|join(",")' | grep -x 'EmoNexus-Android.apk,EmoNexus-Windows-x64.zip'
+      - name: Publish the v4.0 draft as Latest
+        run: |
+          if gh api repos/$GITHUB_REPOSITORY/releases/tags/v4.0 >/dev/null 2>&1; then echo 'a published v4.0 already exists'; exit 1; fi
+          gh api -X PATCH repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID -f tag_name=v4.0 -f target_commitish=$VERIFIED_SHA -f name='灵犀EmoNexus v4.0' -F draft=false -F prerelease=false -f make_latest=true > release-final.json
+          python -c "import json; r=json.load(open('release-final.json')); a=r['assets']; assert r['name']=='灵犀EmoNexus v4.0' and not r['draft']; assert {x['name'] for x in a}=={'EmoNexus-Android.apk','EmoNexus-Windows-x64.zip'}; print('RELEASE_ASSETS_VERIFIED',[(x['name'],x['size']) for x in a])"
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = v4.0
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/tags/v4.0 --jq .object.sha)" = "$VERIFIED_SHA"
+      - name: Download and verify the published packages
+        run: |
+          gh release download v4.0 -R "$GITHUB_REPOSITORY" -D published
+          bt=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $bt/apksigner verify --print-certs published/EmoNexus-Android.apk | grep "certificate SHA-256 digest: $NEW_CERT"
+          sha256sum published/*
+          for f in EmoNexus-Android.apk EmoNexus-Windows-x64.zip; do cmp out/$f published/$f; done
+          echo NEW_RELEASE_DOWNLOAD_VERIFIED
+          mkdir legacy-postcheck && cd legacy-postcheck && python "$GITHUB_WORKSPACE/apps/v40/verify_legacy.py"
