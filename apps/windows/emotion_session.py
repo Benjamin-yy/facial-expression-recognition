@@ -114,7 +114,7 @@ class EmotionSession:
         self._previous = self._cached = None
         self._last_label = None
 
-    def add(self, probs, timestamp=None, force=False, label=None):
+    def add(self, probs, timestamp=None, force=False, label=None, motion=None, micro=False):
         t = time.monotonic() - self.clock if timestamp is None else float(timestamp)
         if not force and t - self.last < 0.5:
             return False
@@ -128,7 +128,11 @@ class EmotionSession:
             p = [v / total for v in p]
         top = None if p is None else max(range(N), key=p.__getitem__)
         k = top if label is None or p is None else int(label)
-        self.samples.append(dict(t=round(t, 3), p=p, k=k))
+        sample = dict(t=round(t, 3), p=p, k=k)
+        # 4.0 运动解释层 (optional): 12 region scores, head motion, 微动 flag
+        if p is not None and motion and motion.get("ready") and all(math.isfinite(v) for v in motion["regions"]) and math.isfinite(motion["head"]):
+            sample.update(m=[round(float(v), 3) for v in motion["regions"]], h=round(float(motion["head"]), 2), mi=1 if micro else 0)
+        self.samples.append(sample)
         self.last = t
         self._cached = None
         if p is None:
@@ -166,6 +170,14 @@ class EmotionSession:
                             dominant=CLASSES[max(range(N), key=means.__getitem__)] if n else None)
         return self._cached
 
+    def motion_summary(self):
+        v = [x for x in self.samples if x.get("m") is not None and x["p"] is not None]
+        groups = [0.0] * 4
+        for x in v:
+            for g, idx in enumerate([[0, 1], [2, 3], [4, 5, 6], [7, 8, 9, 10, 11]]):
+                groups[g] += max(x["m"][i] for i in idx) / len(v)
+        return dict(samples=len(v), micro=sum(1 for x in v if x.get("mi")), groups=groups)
+
     def top_shares(self, k=3):
         """The k most shown labels with their share of valid samples, e.g. [("开心", 0.6), ...]."""
         s = self.summary()
@@ -188,11 +200,16 @@ class EmotionSession:
             lines.append(f"相邻采样的预测稳定度 {s['stability']:.0%}，表情{level}。")
         if s["flips_per_min"] is not None:
             lines.append(f"显示标签每分钟切换约 {s['flips_per_min']:.1f} 次。")
+        m = self.motion_summary()
+        if m["samples"]:
+            g = max(range(4), key=m["groups"].__getitem__)
+            lines.append(f"运动解释层（实验）：{m['samples']} 个采样带有局部运动数据，其中 {m['micro']} 个为「微动」（模型判为平静时出现局部细微运动）；"
+                         f"平均运动最明显的部位是「{['眉', '眼', '鼻颊', '嘴'][g]}」。这只是去除头部移动后的局部运动统计，不是微表情识别。")
         lines.append("以上只是表情识别模型的统计，不代表真实情绪、心理状态或性格。")
         return "".join(lines)
 
     def payload(self):
-        return dict(version="3.3", title=self.title, markers=self.markers, started=self.started, mode=self.mode, model=self.model,
+        return dict(version="4.0", motion_summary=self.motion_summary(), title=self.title, markers=self.markers, started=self.started, mode=self.mode, model=self.model,
                     classes=CLASSES, summary=self.summary(), narrative=self.narrative(), timeline=self.samples)
 
     def mark(self, label="关键时刻"):
@@ -204,9 +221,12 @@ class EmotionSession:
     def csv(self):
         import csv, io
         out=io.StringIO();writer=csv.writer(out)
-        writer.writerow(["seconds","label"]+CLASSES)
+        keys=["brow_l","brow_r","eye_l","eye_r","nose","cheek_l","cheek_r","mouth_l","mouth_r","lip_u","lip_d","chin"]
+        motion=any(x.get("m") is not None for x in self.samples)   # 4.0: optional motion columns
+        writer.writerow(["seconds","label"]+CLASSES+([f"motion_{k}" for k in keys]+["head_motion","micro"] if motion else []))
         for x in self.samples:
-            writer.writerow([x["t"],CLASSES[x["k"]] if x["p"] is not None else ""]+(x["p"] or [""]*N))
+            extra=(x["m"]+[x["h"],x["mi"]] if x.get("m") is not None else [""]*14) if motion else []
+            writer.writerow([x["t"],CLASSES[x["k"]] if x["p"] is not None else ""]+(x["p"] or [""]*N)+extra)
         return "\ufeff"+out.getvalue()
 
     def html_report(self, dark=False):

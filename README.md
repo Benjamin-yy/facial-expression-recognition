@@ -1,10 +1,18 @@
-# 灵犀EmoNexus 3.3
+# 灵犀EmoNexus 4.0
 
-端侧七类表情识别与观察手记，支持 Android、Windows 和网页。
+端侧七类表情识别与观察手记，支持 Android、Windows 和网页。4.0 新增**运动解释层（实验）**：实时显示眉、眼、鼻颊、嘴的局部运动和“判断依据”，平静时的局部细微运动标为“微动”。
 
-[下载 3.3](https://github.com/Benjamin-yy/facial-expression-recognition/releases/tag/v3.3) · [在线试用](https://benjamin-yy.github.io/facial-expression-recognition/) · [历史版本](https://github.com/Benjamin-yy/facial-expression-recognition/releases) · [使用说明](apps/v33/USAGE.md)
+[下载 4.0](https://github.com/Benjamin-yy/facial-expression-recognition/releases/tag/v4.0) · [在线试用](https://benjamin-yy.github.io/facial-expression-recognition/) · [历史版本](https://github.com/Benjamin-yy/facial-expression-recognition/releases) · [使用说明](apps/v40/USAGE.md)
 
-## 3.3 更新
+## 4.0 更新
+
+- **运动解释层（实验）**，三端同一算法、全部在本机运行：按双眼对齐人脸 → 相邻帧光流 → 拟合并减去头部整体平移／旋转／缩放 → 汇总到 12 个 FACS 风格区域（双眉、双眼、鼻、双颊、双嘴角、上下唇、下巴），取最近 0.5 秒。思路受 M2E（[arXiv:2612.39371](https://arxiv.org/abs/2612.39371)）启发，但**不是**论文训练的 SVM 分类器，没有加入任何模型，规则仅供参考；微表情数据集上的指标与本应用七类结果不可比较。
+- 结果卡片下方新增眉／眼／鼻颊／嘴运动条与“判断依据（参考）”；“微动”标签与时间轴紫点；“局部运动 · 12 区”面部示意图；报告新增运动一节；CSV／JSON 新增可选列 `motion_*`、`head_motion`、`micro`；设置中可关闭，省电模式下随识别频率一起降低。
+- 网页新增运动解释说明区、键盘快捷键（空格／M／S），下载按钮更新为 4.0。
+- **安卓从 3.3 可直接覆盖升级**（同一签名证书 `d1c09b81…1fe4a02`）；3.2 及更早版本需先卸载。
+- 模型不变：仍是 3.1 的极速模型（SHA-256 `32bb1c72…a3f07c`，逐字节相同），3.3 的全部功能保留。详见 [4.0 发布说明](apps/v40/RELEASE_NOTES.md)。
+
+## 3.3 更新（历史）
 
 - 界面与页面优化：Android、Windows、网页统一配色、圆角卡片、间距与字号；结果卡片显示更大的表情图标与得分条／圆环，概率条平滑过渡。
 - 空状态、历史、回顾、设置、关于页与观察手记报告重新整理；网页新增首页介绍区与清楚的 3.3 下载按钮，手机与桌面响应式布局。
@@ -39,7 +47,7 @@
 
 ## 历史版本
 
-v1.0、v2.0、v2.1、v2.2、v3.0 的标签和原安装包均保留。3.1 的发布前后会实际下载全部历史安装包并校验摘要。3.0 中 CMNet 权重的再分发许可未确认；3.1 已替换该组件，历史版本不构成对其授权状态的确认。
+v1.0、v2.0、v2.1、v2.2、v3.0、v3.1、v3.2、v3.3 的标签和原安装包均保留，4.0 发布前后会实际下载并校验摘要。3.1 的发布前后会实际下载全部历史安装包并校验摘要。3.0 中 CMNet 权重的再分发许可未确认；3.1 已替换该组件，历史版本不构成对其授权状态的确认。
 
 ## 选型结果说明
 

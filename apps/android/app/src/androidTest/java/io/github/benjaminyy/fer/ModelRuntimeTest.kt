@@ -54,4 +54,47 @@ class ModelRuntimeTest {
         }
         image.recycle()
     }
+
+    /** 4.0: the motion layer gives finite values on synthetic moving frames and does not noticeably slow the model. */
+    @Test fun motionLayerOnSyntheticMovingFrames() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        fun frame(kind: String, f: Int): Bitmap {
+            val p=MotionExplainer.syntheticPatch(kind,f)
+            val small=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888)
+            for(y in 0 until 64)for(x in 0 until 64){val g=p[y*64+x].toInt().coerceIn(0,255);small.setPixel(x,y,Color.rgb(g,g,g))}
+            val big=Bitmap.createScaledBitmap(small,160,160,true);small.recycle();return big   // eyes at (50,60) and (110,60)
+        }
+        val eyes=floatArrayOf(50f,60f,110f,60f)
+        val patch=MotionPatch()
+        for(kind in listOf("still","mouth","head")) {
+            val m=MotionExplainer();var r=m.result()
+            for(f in 0 until 8){val b=frame(kind,f);r=m.update(patch.sample(b,eyes),f/15.0);b.recycle()}
+            assertTrue(kind,r.ready);assertTrue(kind,r.regions.all{it.isFinite()&&it>=0&&it<=1});assertTrue(r.head.isFinite())
+            if(kind=="mouth")assertTrue("mouth motion must be found: "+r.groups.toList(),r.groups[3]>=MotionExplainer.MOVE&&r.groups[3]>r.groups[0])
+            if(kind=="still")assertTrue("still face must stay quiet: "+r.regions.toList(),r.regions.max()<MotionExplainer.MOVE)
+            android.util.Log.i("EmoNexusBench",JSONObject().put("motion_case",kind).put("groups",JSONArray(r.groups.toList())).put("head",r.head).toString())
+        }
+        val frames=(0 until 8).map{frame("mouth",it)}
+        EmotionClassifier(context,"fast","cpu").use { model ->
+            val box=RectF(30f,30f,130f,130f)
+            val plain=mutableListOf<Double>();val withMotion=mutableListOf<Double>();val motionOnly=mutableListOf<Double>()
+            val m=MotionExplainer()
+            repeat(5){model.predict(frames[0],box)}
+            for(n in 0 until 60){
+                val b=frames[n%8]
+                var t=System.nanoTime();model.predict(b,box);plain.add((System.nanoTime()-t)/1e6)
+                t=System.nanoTime();model.predict(b,box);val mid=System.nanoTime()
+                val r=m.update(patch.sample(b,eyes),n/15.0);val end=System.nanoTime()
+                withMotion.add((end-t)/1e6);motionOnly.add((end-mid)/1e6)
+                assertTrue(r.regions.all{it.isFinite()})
+            }
+            plain.sort();withMotion.sort();motionOnly.sort()
+            val pm=plain[plain.size/2];val wm=withMotion[withMotion.size/2];val mm=motionOnly[motionOnly.size/2]
+            android.util.Log.i("EmoNexusBench",JSONObject().put("motion_ms_median",mm).put("motion_ms_p95",motionOnly[(motionOnly.size*.95).toInt()])
+                .put("predict_ms_median",pm).put("predict_plus_motion_ms_median",wm).put("device",Build.MODEL)
+                .put("scope","Android x86 emulator, synthetic frames, 64x64 patch LK flow; not physical-phone performance").toString())
+            assertTrue("motion layer too slow: motion $mm ms vs model $pm ms",mm<maxOf(4.0,.35*pm))
+        }
+        frames.forEach{it.recycle()};patch.close()
+    }
 }

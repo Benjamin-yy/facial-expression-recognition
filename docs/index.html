@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>灵犀 EmoNexus 3.3 · 本机实时表情识别</title>
-<meta name="description" content="灵犀EmoNexus 3.3：实时七类表情识别、观察计时、情绪画像与时间轴回看。全部在本机运行，画面不上传。" />
-<link rel="icon" href="favicon.ico?v=33" sizes="any" />
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=33" />
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=33" />
+<title>灵犀 EmoNexus 4.0 · 本机实时表情识别与运动解释</title>
+<meta name="description" content="灵犀EmoNexus 4.0：实时七类表情识别，新增运动解释层（眉、眼、鼻颊、嘴的局部运动与判断依据）、微动提示、观察计时、情绪画像与时间轴回看。全部在本机运行，画面不上传。" />
+<link rel="icon" href="favicon.ico?v=40" sizes="any" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=40" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=40" />
 <meta name="theme-color" content="#F4F5FB" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#12131C" media="(prefers-color-scheme: dark)" />
-<link rel="stylesheet" href="style.css?v=33" />
+<link rel="stylesheet" href="style.css?v=40" />
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -27,7 +27,7 @@
 </svg>
 
 <header class="top">
-  <a class="brand" href="#top" aria-label="灵犀 EmoNexus"><img src="icon-192.png?v=33" alt="" width="34" height="34" /><div><b>灵犀</b><span>EmoNexus</span></div></a>
+  <a class="brand" href="#top" aria-label="灵犀 EmoNexus"><img src="icon-192.png?v=40" alt="" width="34" height="34" /><div><b>灵犀</b><span>EmoNexus</span></div></a>
   <div class="actions">
     <div class="seg" id="presetSeg" title="同一模型：省电只降低识别频率"><button data-p="fast" class="on">极速</button><button data-p="eco">省电</button></div>
     <button class="icon" id="historyBtn" title="历史记录" aria-label="历史记录"><svg><use href="#i-history"/></svg></button>
@@ -38,20 +38,21 @@
 
 <section class="hero" id="top">
   <div class="hero-text">
-    <span class="eyebrow">全新 3.3 · 更清爽的界面</span>
-    <h1>看见每一个<br class="br-m" />表情的变化</h1>
-    <p class="lede">七类表情实时识别、观察计时、情绪画像与时间轴回看。全部在本机运行，画面不会上传。</p>
+    <span class="eyebrow">全新 4.0 · 运动解释层</span>
+    <h1>不只看见表情，<br />也看见它从哪里动起来</h1>
+    <p class="lede">七类表情实时识别之外，4.0 在本机测量眉、眼、鼻颊、嘴的细微运动，给出“判断依据”，平静时的局部细微运动会标为“微动”。画面不会上传。</p>
     <div class="cta">
       <a class="cta-btn primary" href="#app">在网页中试用</a>
-      <a class="cta-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.3/EmoNexus-Android.apk?v=33"><svg><use href="#i-android"/></svg>Android 版</a>
-      <a class="cta-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.3/EmoNexus-Windows-x64.zip?v=33"><svg><use href="#i-windows"/></svg>Windows 版</a>
+      <a class="cta-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v4.0/EmoNexus-Android.apk?v=40"><svg><use href="#i-android"/></svg>Android 版</a>
+      <a class="cta-btn" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v4.0/EmoNexus-Windows-x64.zip?v=40"><svg><use href="#i-windows"/></svg>Windows 版</a>
     </div>
-    <ul class="facts"><li>本机推理</li><li>单一极速模型</li><li>七类表情</li><li>可离线使用</li></ul>
+    <ul class="facts"><li>本机推理</li><li>单一极速模型</li><li>七类表情</li><li>运动解释（实验）</li><li>可离线使用</li></ul>
   </div>
   <div class="hero-art" aria-hidden="true">
-    <div class="orb"><img src="icon-192.png?v=33" alt="" width="112" height="112" /></div>
+    <div class="orb"><img src="icon-192.png?v=40" alt="" width="112" height="112" /></div>
     <div class="float f1"><i style="background:#eeb44f"></i>开心 <b>86%</b></div>
     <div class="float f2"><i style="background:#9aa3b5"></i>平静 <b>72%</b></div>
+    <div class="float f3"><i style="background:var(--accent)"></i>微动 · 嘴</div>
   </div>
 </section>
 
@@ -71,6 +72,11 @@
       <span class="chip" id="chip" hidden></span>
       <div class="ring empty" id="ring"><div class="conf" id="conf"></div></div>
     </div>
+    <div class="motion" id="motionCard">
+      <div class="mhead"><b>运动解释</b><span class="tag">实验 · 参考</span></div>
+      <div class="mbars" id="mbars"></div>
+      <p class="mbasis" id="mbasis">运动解释（实验）：开始识别后显示眉、眼、鼻颊、嘴的局部运动</p>
+    </div>
     <div class="toolbar">
       <button id="startBtn" class="primary" disabled><svg><use href="#i-camera"/></svg><span>开启摄像头</span></button>
       <button id="switchBtn" disabled><svg><use href="#i-flip"/></svg><span>切换镜头</span></button>
@@ -83,19 +89,31 @@
 
   <aside class="side">
     <div class="tabs" id="tabs"><button data-t="live" class="on">实时</button><button data-t="timeline">时间轴</button><button data-t="portrait">画像</button></div>
-    <div class="card tab" id="tab-live"><div class="card-head"><h3>表情分布</h3><span class="tag">七类 · 实时</span></div><ul class="bars" id="bars"></ul><p class="meta" id="meta"></p></div>
+    <div class="card tab" id="tab-live"><div class="card-head"><h3>表情分布</h3><span class="tag">七类 · 实时</span></div><ul class="bars" id="bars"></ul><p class="meta" id="meta"></p>
+      <div class="map-card" id="mapCard"><div class="card-head"><h3>局部运动 · 12 区</h3><span class="tag">实验</span></div><canvas id="motionMap" height="190"></canvas><p class="map-top" id="mapTop">等待连续画面…</p><p class="hint">最近 0.5 秒、去除头部整体移动后的局部运动。左右以画面显示为准。</p></div></div>
     <div class="card tab" id="tab-timeline" hidden><div class="card-head"><h3>实时情绪时间轴</h3><span class="tag">最近 90 秒</span></div><p class="hint">色条为显示标签，曲线为其概率</p><canvas id="timeline" height="220"></canvas><div class="legend" id="legend"></div></div>
     <div class="card tab" id="tab-portrait" hidden><div class="card-head"><h3>本次情绪画像</h3></div><canvas id="radar" height="260"></canvas><p class="metrics" id="metrics">暂无记录</p><div class="export-row"><button id="csvBtn">导出时间轴 CSV</button></div></div>
   </aside>
 </main>
 
+<section class="how" id="how">
+  <div class="dl-head"><h2>运动解释层是怎么工作的</h2><p>受 M2E（arXiv:2612.39371）启发的轻量做法，全部在本机完成，不增加任何模型。</p></div>
+  <ol class="steps">
+    <li><b>对齐</b><span>按双眼位置把人脸缩放、转正到 64×64 小图，先去掉大部分头部移动。</span></li>
+    <li><b>光流</b><span>相邻两帧在 16×16 个小格里计算光流，再拟合并减去整体的平移、旋转和缩放（头部运动补偿）。</span></li>
+    <li><b>分区</b><span>把剩下的局部运动汇总到 12 个区域：双眉、双眼、鼻、双颊、双嘴角、上下唇、下巴，取最近 0.5 秒。</span></li>
+    <li><b>解释</b><span>结合当前表情给出“判断依据”；判为平静但局部在动时显示“微动”。</span></li>
+  </ol>
+  <p class="notice">这不是论文里训练好的 SVM 微表情分类器，规则只作参考；微表情数据集上的指标与本应用的七类结果不可比较。表情结果也只是模型输出，不代表真实情绪。</p>
+</section>
+
 <section class="downloads" id="download">
-  <div class="dl-head"><h2>下载本地应用 3.3</h2><p>单一极速模型，离线可用。</p></div>
-  <p class="notice" id="androidNotice"><b>安卓用户请注意：</b>3.3 更换了签名密钥，安装前请先卸载 3.2；卸载会清除安卓上的历史记录和设置（需要的观察手记请先导出）。Windows 版和网页版不受影响。</p>
+  <div class="dl-head"><h2>下载本地应用 4.0</h2><p>单一极速模型 · 运动解释层 · 离线可用。</p></div>
+  <p class="notice" id="androidNotice"><b>安卓用户：</b>已安装 3.3 可直接覆盖升级到 4.0，记录与设置保留。仍在使用 3.2 及更早版本的，因签名密钥更换需先卸载再安装（卸载会清除安卓上的历史记录，需要的观察手记请先导出）。</p>
   <div class="dl">
-    <a class="dl-card" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.3/EmoNexus-Android.apk?v=33">
-      <span class="dl-ic"><svg><use href="#i-android"/></svg></span><span class="dl-t"><b>Android 版</b><small>Android 7.0 及以上 · 从旧版升级需先卸载</small></span><span class="dl-go">下载</span></a>
-    <a class="dl-card" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v3.3/EmoNexus-Windows-x64.zip?v=33">
+    <a class="dl-card" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v4.0/EmoNexus-Android.apk?v=40">
+      <span class="dl-ic"><svg><use href="#i-android"/></svg></span><span class="dl-t"><b>Android 版</b><small>Android 7.0 及以上 · 3.3 可覆盖升级</small></span><span class="dl-go">下载</span></a>
+    <a class="dl-card" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases/download/v4.0/EmoNexus-Windows-x64.zip?v=40">
       <span class="dl-ic"><svg><use href="#i-windows"/></svg></span><span class="dl-t"><b>Windows 版</b><small>解压后打开 EmoNexus.exe · 历史记录保留</small></span><span class="dl-go">下载</span></a>
   </div>
   <a class="dl-more" href="https://github.com/Benjamin-yy/facial-expression-recognition/releases" target="_blank" rel="noopener">全部版本与发布说明 ↗</a>
@@ -117,6 +135,11 @@
       <label class="row">省电（同一模型，每秒最多 5 次） <input type="checkbox" class="switch" id="setEco" /></label>
       <label class="row">识别时保持屏幕常亮 <input type="checkbox" class="switch" id="setAwake" checked /></label>
     </div>
+    <p class="group-title">实验功能</p>
+    <div class="group">
+      <label class="row">运动解释层（眉眼鼻嘴的局部运动与判断依据） <input type="checkbox" class="switch" id="setMotion" checked /></label>
+    </div>
+    <p class="hint">运动解释只在模型已处理的画面上计算光流，不增加模型；省电时随识别频率一起降低。不是微表情分类器，仅供参考。</p>
     <p class="hint" id="modelInfo">模型：EmotiEffLib MobileFaceNet（极速，唯一）· 仅在本机运行</p>
     <menu><button value="ok" class="primary">完成</button></menu>
   </form>
@@ -130,11 +153,11 @@
   </form>
 </dialog>
 
-<footer>© Benjamin-yy · 灵犀 EmoNexus 3.3 · 画面只在本机处理</footer>
+<footer>© Benjamin-yy · 灵犀 EmoNexus 4.0 · 画面只在本机处理 · 快捷键：空格 开始/停止 · M 标记 · S 截图</footer>
 
 <link rel="preload" href="vendor/ort/ort-wasm-simd-threaded.wasm" as="fetch" type="application/wasm" crossorigin />
 <script src="coi-serviceworker.min.js"></script>
 <script src="vendor/ort/ort.wasm.min.js"></script>
-<script type="module" src="app.js?v=33"></script>
+<script type="module" src="app.js?v=40"></script>
 </body>
 </html>

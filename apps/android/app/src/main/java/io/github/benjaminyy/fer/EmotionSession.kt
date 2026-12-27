@@ -12,7 +12,9 @@ import kotlin.math.*
 
 /** Equal-interval observations of model output (0.5 s). A missing face breaks a transition.  */
 class SessionLog(val mode: String, val model: String, private val clock: Long) {
-    data class Sample(val t: Float, val p: FloatArray?, val k: Int)
+    /** [m]: 4.0 motion layer, 12 region scores (0..1) + head motion; [mi]: 微动 flag. Both optional. */
+    data class Sample(val t: Float, val p: FloatArray?, val k: Int, val m: FloatArray? = null, val mi: Boolean = false)
+    data class MotionSummary(val n: Int, val micro: Int, val groups: FloatArray, val regions: FloatArray)
     data class Summary(val n: Int, val duration: Float, val means: FloatArray, val shares: FloatArray,
                        val confidence: Float, val switches: Int, val stability: Float?,
                        val labelSwitches: Int, val flipsPerMin: Float?)
@@ -26,9 +28,27 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
         val last = samples.lastOrNull() ?: return false
         markers += Marker(last.t,label); return true
     }
-    fun csv(): String = "\uFEFFseconds,label," + EmotionArt.CLASSES.joinToString(",") + "\r\n" +
-        samples.joinToString("\r\n") { s -> s.t.toString() + "," + (if(s.p==null)"" else EmotionArt.CLASSES[s.k]) + "," +
-            (s.p?.joinToString(",") ?: List(EmotionArt.N){""}.joinToString(",")) }
+    /** 4.0: motion columns are added only when the motion layer recorded something in this session. */
+    fun csv(): String {
+        val motion = samples.any { it.m != null }
+        val head = "\uFEFFseconds,label," + EmotionArt.CLASSES.joinToString(",") +
+            (if (motion) "," + MotionExplainer.KEYS.joinToString(",") { "motion_$it" } + ",head_motion,micro" else "")
+        return head + "\r\n" + samples.joinToString("\r\n") { s -> s.t.toString() + "," + (if(s.p==null)"" else EmotionArt.CLASSES[s.k]) + "," +
+            (s.p?.joinToString(",") ?: List(EmotionArt.N){""}.joinToString(",")) +
+            (if (!motion) "" else "," + (s.m?.joinToString(",") { String.format(Locale.ROOT, "%.4f", it) } ?: List(13){""}.joinToString(",")) + "," + (if (s.m == null) "" else if (s.mi) "1" else "0")) }
+    }
+    fun motionSummary(): MotionSummary {
+        val withMotion = samples.filter { it.m != null && it.p != null }
+        val regions = FloatArray(12) { r -> if (withMotion.isEmpty()) 0f else withMotion.sumOf { it.m!![r].toDouble() }.toFloat() / withMotion.size }
+        val groups = FloatArray(4) { g -> if (withMotion.isEmpty()) 0f else withMotion.sumOf { s -> MotionExplainer.GROUP_MEMBERS[g].maxOf { s.m!![it] }.toDouble() }.toFloat() / withMotion.size }
+        return MotionSummary(withMotion.size, withMotion.count { it.mi }, groups, regions)
+    }
+    fun motionNarrative(): String {
+        val m = motionSummary()
+        if (m.n == 0) return ""
+        val g = (0 until 4).maxByOrNull { m.groups[it] }!!
+        return "运动解释层（实验）：${m.n} 个采样带有局部运动数据，其中 ${m.micro} 个为「微动」（模型判为平静时出现局部细微运动）；平均运动最明显的部位是「${MotionExplainer.GROUP_ZH[g]}」。这只是去除头部移动后的局部运动统计，不是微表情识别。"
+    }
 
     private val n = EmotionArt.N
     private val sums = FloatArray(n)
@@ -44,14 +64,15 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
     private var cached: Summary? = null
 
     /** [label] is the stabilised label shown to the user; defaults to the arg-max. */
-    fun add(p: FloatArray?, now: Long, force: Boolean = false, label: Int = -1): Boolean {
+    fun add(p: FloatArray?, now: Long, force: Boolean = false, label: Int = -1, motion: DoubleArray? = null, micro: Boolean = false): Boolean {
         val t = (now - clock).coerceAtLeast(0) / 1000f
         if (!force && samples.isNotEmpty() && t - samples.last().t < .5f) return false
         require(p == null || (p.size == n && p.all { it.isFinite() && it >= 0 } && p.sum() > 0))
         val value = p?.let { a -> val sum = a.sum(); FloatArray(n) { a[it] / sum } }
         val top = value?.let { v -> v.indices.maxByOrNull { v[it] }!! } ?: -1
         val k = if (value == null) -1 else if (label in 0 until n) label else top
-        samples += Sample(t, value, k)
+        val m = if (value != null && motion != null && motion.size == 13 && motion.all { it.isFinite() }) FloatArray(13) { motion[it].toFloat() } else null
+        samples += Sample(t, value, k, m, m != null && micro)
         cached = null
         if (value == null) { previous = null; lastLabel = -1; return true }
         validCount++
@@ -81,7 +102,7 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
         val copy = SessionLog(mode, model, clock)
         copy.started = started
         copy.title = title; copy.markers.addAll(markers)
-        for (s in samples) copy.add(s.p, clock + (s.t * 1000).roundToLong(), true, s.k)
+        for (s in samples) copy.add(s.p, clock + (s.t * 1000).roundToLong(), true, s.k, s.m?.let { m -> DoubleArray(m.size) { m[it].toDouble() } }, s.mi)
         return copy
     }
     fun narrative(): String {
@@ -97,6 +118,7 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
             sb.append("相邻采样的预测稳定度 ").append(pct0(v)).append("，表情").append(if (v >= .9f) "非常平稳" else if (v >= .75f) "较平稳" else "变化较多").append("。")
         }
         s.flipsPerMin?.let { sb.append("显示标签每分钟切换约 ").append(String.format(Locale.ROOT, "%.1f", it)).append(" 次。") }
+        sb.append(motionNarrative())
         sb.append("以上只是表情识别模型的统计，不代表真实情绪、心理状态或性格。")
         return sb.toString()
     }
@@ -104,13 +126,16 @@ class SessionLog(val mode: String, val model: String, private val clock: Long) {
     fun json(): String {
         val s = summary()
         fun arr(p: FloatArray) = JSONArray(p.map { it.toDouble() })
-        return JSONObject().put("version", "3.3").put("title", title).put("markers", JSONArray(markers.map { JSONObject().put("t",it.t).put("label",it.label) })).put("started", started).put("mode", mode).put("model", model)
+        return JSONObject().put("version", "4.0").put("title", title).put("markers", JSONArray(markers.map { JSONObject().put("t",it.t).put("label",it.label) })).put("started", started).put("mode", mode).put("model", model)
             .put("classes", JSONArray(EmotionArt.CLASSES)).put("samples", s.n).put("duration", s.duration)
             .put("mean_probabilities", arr(s.means)).put("label_shares", arr(s.shares))
             .put("mean_confidence", s.confidence).put("switches", s.switches).put("label_switches", s.labelSwitches)
             .put("flips_per_min", s.flipsPerMin ?: JSONObject.NULL)
             .put("stability", s.stability ?: JSONObject.NULL).put("narrative", narrative())
-            .put("timeline", JSONArray(samples.map { a -> JSONObject().put("t", a.t).put("k", a.k).put("p", a.p?.let { arr(it) } ?: JSONObject.NULL) }))
+            .put("motion_summary", motionSummary().let { m -> JSONObject().put("samples", m.n).put("micro", m.micro).put("groups", arr(m.groups)).put("regions", arr(m.regions))
+                .put("region_keys", JSONArray(MotionExplainer.KEYS)).put("note", "实验性局部运动统计（M2E 启发的规则解释，非训练分类器）") })
+            .put("timeline", JSONArray(samples.map { a -> JSONObject().put("t", a.t).put("k", a.k).put("p", a.p?.let { arr(it) } ?: JSONObject.NULL).also { o ->
+                a.m?.let { m -> o.put("m", JSONArray((0 until 12).map { Math.round(m[it] * 1000) / 1000.0 })).put("h", Math.round(m[12] * 100) / 100.0).put("mi", if (a.mi) 1 else 0) } } }))
             .toString(2)
     }
     fun html(): String {
@@ -192,6 +217,9 @@ object EmotionArt {
         for(s in visible){if(s.t<start)break;val x=rect.left+(s.t-start)/span*rect.width()
             paint.color=if(s.p!=null&&s.k>=0)COLORS[s.k] else Color.rgb(205,209,222)
             c.drawRect(x,strip.top,min(rect.right,x+max(2f,.5f/span*rect.width())),strip.bottom,paint)}
+        val microPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=accent }
+        for(s in samples){ if(s.t<start||!s.mi)continue
+            val x=rect.left+(s.t-start)/span*rect.width(); c.drawCircle(x,strip.top-max(4f,rect.height()*.04f),max(2.5f,rect.height()*.025f),microPaint) }
         val cur=samples.lastOrNull { it.p!=null }?.k ?: -1
         if(cur>=0){
             val line=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=COLORS[cur];style=Paint.Style.STROKE;strokeWidth=3f;strokeJoin=Paint.Join.ROUND }

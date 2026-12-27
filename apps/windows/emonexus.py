@@ -1,4 +1,4 @@
-"""灵犀 EmoNexus 3.3 · Windows (one model: the 3.1 fast MobileFaceNet, byte-identical)
+"""灵犀 EmoNexus 4.0 · Windows (one model: the 3.1 fast MobileFaceNet, byte-identical) + experimental 运动解释层
 
 Large camera view (results never cover it: only a thin face box and a tiny tag), stabilised labels with a
 confidence gate and a 平静 state, live timeline, 7-axis portrait, Chinese summary, watermarked snapshots in
@@ -22,10 +22,11 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 import fer_core
+import motion_layer as ML
 from emotion_session import (CLASSES, COLORS, EMOJI, N, NEUTRAL, ZH, EmotionSession, Stabilizer, friendly, headline)
 
-VERSION = "3.3"
-MODEL_PRESET = "fast"   # 3.3 ships exactly one model (unchanged since 3.1)
+VERSION = "4.0"
+MODEL_PRESET = "fast"   # 4.0 ships exactly one model (unchanged since 3.1)
 ECO_FPS = 5            # power saving: same model, lower inference frequency
 FONT = "Microsoft YaHei UI"
 THEMES = {
@@ -49,7 +50,7 @@ def res_path(*p):
 
 def model_root():
     here = app_dir()
-    for folder in [here / "model", here.parent / "v33" / "model", here.parent / "v32" / "model"]:
+    for folder in [here / "model", here.parent / "v40" / "model", here.parent / "v33" / "model", here.parent / "v32" / "model"]:
         if (folder / MODEL_PRESET / "config.json").is_file():
             return folder
     raise FileNotFoundError("缺少 model 文件夹，请完整解压安装包")
@@ -206,7 +207,7 @@ class Segmented(tk.Frame):
 class App:
     def __init__(self, root):
         self.root = root
-        self.settings = dict(camera=0, fps=15, smooth="标准", multi=False, theme="system", keep_awake=True)
+        self.settings = dict(camera=0, fps=15, smooth="标准", multi=False, theme="system", keep_awake=True, motion=True)
         try:
             self.settings.update(json.loads(settings_path().read_text(encoding="utf-8")))
         except Exception:
@@ -228,6 +229,8 @@ class App:
         self.frame = None          # last RGB frame (numpy)
         self.faces_view = []       # [(box, index, state, probs)]
         self.current = (-1, "none", None)
+        self.motion = None         # latest 运动解释层 result for the main face (or None)
+        self.photo_mode = False
         self.photo = None
         self._layout_job = None
         self.session_limit = 0
@@ -320,7 +323,7 @@ class App:
         self.stage.grid(row=0, column=0, sticky="nsew")
         self.stage.bind("<Configure>", lambda e: self.redraw_stage())
 
-        card = RoundCard(left, c["bg"], c["card"], radius=18, pad=12, height=96)
+        card = RoundCard(left, c["bg"], c["card"], radius=18, pad=12, height=134 if self.settings.get("motion", True) else 96)
         card.grid(row=1, column=0, sticky="ew", pady=(12, 0))
         bar = card.body
         bar.grid_columnconfigure(1, weight=1)
@@ -339,6 +342,14 @@ class App:
         self.fps_label.grid(row=0, column=3, rowspan=3, padx=(0, 12))
         self.conf = tk.Label(bar, text="", font=(FONT, 20, "bold"), fg=c["ink"], bg=c["card"], width=4, anchor="e")
         self.conf.grid(row=0, column=4, rowspan=3)
+        # 4.0 运动解释层（实验）: 眉/眼/鼻颊/嘴 bars + 判断依据, inside the result card (below the camera, never over it)
+        self.motion_bars = tk.Canvas(bar, height=16, bg=c["card"], highlightthickness=0)
+        self.motion_basis = tk.Label(bar, text="运动解释（实验）：开始识别后显示眉、眼、鼻颊、嘴的局部运动", font=(FONT, 9), fg=c["muted"],
+                                     bg=c["card"], anchor="w", justify="left")
+        if self.settings.get("motion", True):
+            self.motion_bars.grid(row=3, column=0, columnspan=5, sticky="ew", pady=(8, 0))
+            self.motion_basis.grid(row=4, column=0, columnspan=5, sticky="ew", pady=(3, 0))
+        self.motion_bars.bind("<Configure>", lambda e: self.draw_motion())
 
         tools = tk.Frame(left, bg=c["bg"])
         tools.grid(row=2, column=0, sticky="ew", pady=(10, 0))
@@ -413,6 +424,14 @@ class App:
         self.button(options,"＋ 标记",self.mark_moment).pack(side="left",expand=True,fill="x",padx=(6,0))
         self.session_badge=tk.Label(live,text=self.session_title,font=(FONT,10,"bold"),fg=c["accent"],bg=c["soft"],padx=10,pady=3)
         self.session_badge.pack(anchor="w",pady=(12,0))
+        self.motion_map = None
+        if self.settings.get("motion", True):
+            mh = tk.Frame(live, bg=c["card"]); mh.pack(fill="x", pady=(12, 0))
+            tk.Label(mh, text="局部运动 · 12 区", font=(FONT, 11, "bold"), fg=c["ink"], bg=c["card"]).pack(side="left")
+            tk.Label(mh, text="实验", font=(FONT, 8), fg=c["muted"], bg=c["card2"], padx=8, pady=1).pack(side="right")
+            self.motion_map = tk.Canvas(live, height=150, bg=c["card"], highlightthickness=0)
+            self.motion_map.pack(fill="x", pady=(4, 0))
+            self.motion_map.bind("<Configure>", lambda e: self.draw_motion_map())
         tk.Label(timeline, text="实时情绪时间轴", font=(FONT, 12, "bold"), fg=c["ink"], bg=c["card"]).pack(anchor="w")
         tk.Label(timeline, text="最近 90 秒", font=(FONT, 9), fg=c["muted"], bg=c["card"]).pack(anchor="w")
         self.timeline = tk.Canvas(timeline, height=260, bg=c["card"], highlightthickness=0)
@@ -515,6 +534,7 @@ class App:
         self.frame = None
         self.faces_view = []
         self.current = (-1, "none", None)
+        self.motion, self.photo_mode = None, False
         with self.lock:
             self.latest, self.msg = None, None
         self.running = True
@@ -565,6 +585,7 @@ class App:
             return
         self.post_msg(f"摄像头 {idx} · 推理 {self.model.provider.replace('ExecutionProvider', '')} · {self.model_name()}", False)
         stabs = [self.make_stabilizer() for _ in range(3)]
+        explainer = ML.MotionExplainer()
         last_centers = []
         fps, last = 0.0, time.perf_counter()
         try:
@@ -594,14 +615,27 @@ class App:
                     stabs[slot].update(None)
                 last_centers = [centers[i] for i in order]
                 model_ms = (time.perf_counter() - t_model) * 1000
+                motion, motion_ms = None, None
+                if self.settings.get("motion", True) and view:
+                    tm = time.perf_counter()
+                    box = view[0][0]
+                    if len(box) > 5:
+                        pts = np.asarray(box[5], np.float32).reshape(-1, 2)
+                        e1, e2 = pts[0], pts[1]
+                    else:
+                        e1, e2 = ML.eyes_from_box(box)
+                    motion = explainer.update(ML.sample_patch(frame, e1, e2), time.monotonic())
+                    motion_ms = (time.perf_counter() - tm) * 1000
+                else:
+                    explainer.reset()
                 now = time.perf_counter()
                 fps = 0.9 * fps + 0.1 / max(1e-3, now - last) if fps else 1 / max(1e-3, now - last)
                 last = now
                 main = view[0] if view else (None, -1, "none", None)
                 with self.lock:
                     if self.running:
-                        self.latest = (rgb, view, (main[1], main[2], main[3]), f"{fps:.0f} fps · 模型 {model_ms:.0f} ms · {len(faces)} 张人脸",
-                                       stabs[0].switches)
+                        self.latest = (rgb, view, (main[1], main[2], main[3]), f"{fps:.0f} fps · 模型 {model_ms:.0f} ms · {len(faces)} 张人脸"
+                                       + (f" · 运动 {motion_ms:.1f} ms" if motion_ms is not None else ""), stabs[0].switches, motion)
                 dt = time.perf_counter() - t0
                 if dt < period:
                     time.sleep(period - dt)
@@ -626,11 +660,11 @@ class App:
                 self.running = False
                 self.set_running_ui(False)
         if item is not None and self.running:
-            rgb, view, current, info, flips = item
-            self.frame, self.faces_view, self.current = rgb, view, current
+            rgb, view, current, info, flips, motion = item
+            self.frame, self.faces_view, self.current, self.motion, self.photo_mode = rgb, view, current, motion, False
             k, state, sp = current
             if self.session is not None:
-                if self.session.add(sp, label=k if sp is not None else None):
+                if self.session.add(sp, label=k if sp is not None else None, motion=motion, micro=ML.is_micro(k, state, motion)):
                     self.draw_timeline()
                     self.draw_portrait()
             self.fps_label.config(text=info.split(" · ")[0])
@@ -716,6 +750,7 @@ class App:
             self.chip.config(text="")
             for r in self.rows:
                 r["target"] = 0.0
+            self.render_motion()
             return
         color = COLORS[k] if state != "uncertain" else c["muted"]
         self.dot.create_oval(2, 2, 50, 50, fill=color, outline="")
@@ -727,12 +762,74 @@ class App:
         detail = f"{ZH[k]} {sp[k]:.0%} · {CLASSES[k]}"
         if top != k:
             detail += f"  ｜ 最高 {ZH[top]} {sp[top]:.0%}"
-        self.sub.config(text=detail)
-        self.chip.config(text="")
+        micro = self.settings.get("motion", True) and ML.is_micro(k, state, self.motion)
+        self.sub.config(text=detail + ("  ｜ 微动" if micro else ""))
+        self.chip.config(text="微动" if micro else "")
         for i, r in enumerate(self.rows):
             r["target"] = float(sp[i])
             r["label"].config(fg=c["ink"] if i == k else c["muted"], font=(FONT, 10, "bold" if i == k else "normal"))
             r["pct"].config(fg=COLORS[i] if i == k else c["muted"], text=f"{sp[i]:.0%}")
+        self.render_motion()
+
+    def motion_text(self):
+        k, state, sp = self.current
+        if self.photo_mode:
+            return "运动解释（实验）：照片只有一帧，没有运动信息"
+        if sp is None or k < 0:
+            return "运动解释（实验）：未检测到人脸" if self.running else "运动解释（实验）：开始识别后显示眉、眼、鼻颊、嘴的局部运动"
+        return ML.explain(k, state, self.motion)
+
+    def render_motion(self):
+        if not self.settings.get("motion", True) or not hasattr(self, "motion_basis"):
+            return
+        self.motion_basis.config(text=self.motion_text())
+        self.draw_motion()
+        self.draw_motion_map()
+
+    def draw_motion(self):
+        cv = getattr(self, "motion_bars", None)
+        if cv is None:
+            return
+        c = self.c
+        cv.delete("all")
+        W = max(cv.winfo_width(), 240)
+        m = self.motion if self.motion and self.motion.get("ready") else None
+        cell = W / 4
+        for g, name in enumerate(ML.GROUP_ZH):
+            x = g * cell
+            tid = cv.create_text(x, 8, text=name, anchor="w", font=(FONT, 9), fill=c["muted"])
+            x0 = cv.bbox(tid)[2] + 6
+            x1 = x + cell - 12
+            cv.create_polygon(rounded_points(x0, 5, x1, 11, 3), smooth=True, fill=c["line"], outline="")
+            v = m["groups"][g] if m else 0.0
+            if v > 0.01:
+                cv.create_polygon(rounded_points(x0, 5, max(x0 + 6, x0 + (x1 - x0) * v), 11, 3), smooth=True, fill=c["accent"], outline="")
+
+    def draw_motion_map(self):
+        cv = getattr(self, "motion_map", None)
+        if cv is None:
+            return
+        c = self.c
+        cv.delete("all")
+        W, H = max(cv.winfo_width(), 200), int(cv.cget("height"))
+        side = min(W, H - 22) - 6
+        s = side / ML.P
+        ox, oy = (W - side) / 2, (H - 22 - side) / 2
+        cv.create_oval(ox + 5 * s, oy + 2 * s, ox + 59 * s, oy + 64 * s, outline=c["line"], width=2)
+        m = self.motion if self.motion and self.motion.get("ready") else None
+        acc = hex_rgb(c["accent"]); base = hex_rgb(c["card"])
+        for i, (key, zh, x0, y0, x1, y1) in enumerate(ML.REGIONS):   # one dot per region: size and colour follow its score
+            v = m["regions"][i] if m else 0.0
+            a = 0.18 + 0.82 * v
+            col = "#%02x%02x%02x" % tuple(int(base[j] + (acc[j] - base[j]) * a) for j in range(3))
+            cx, cy, r = ox + (x0 + x1) / 2 * s, oy + (y0 + y1) / 2 * s, s * (2.2 + 2.6 * v)
+            cv.create_oval(cx - r, cy - r, cx + r, cy + r, fill=col, outline="")
+        if m is None:
+            label = "等待连续画面…"
+        else:
+            top = [i for i in sorted(range(12), key=lambda i: -m["regions"][i]) if m["regions"][i] >= 0.05][:3]
+            label = ("运动最多：" + " · ".join(f"{ML.REGION_ZH[i]} {m['regions'][i]:.0%}" for i in top)) if top else "各区域无明显运动"
+        cv.create_text(W / 2, H - 9, text=label, font=(FONT, 9, "bold"), fill=c["ink"])
 
     def draw_conf(self, value, color):
         cv = getattr(self, "conf_bar", None)
@@ -791,6 +888,8 @@ class App:
                 continue
             k = s["k"]
             cv.create_rectangle(x, bottom + 8, x + max(2, .5 / span * (W - 36)), bottom + 22, fill=COLORS[k], outline="")
+            if s.get("mi"):
+                cv.create_oval(x - 2, bottom + 1, x + 3, bottom + 6, fill=c["accent"], outline="")
             for i in range(N):
                 pts_by.setdefault(i, []).append((x, bottom - s["p"][i] * (bottom - top)))
         for i in range(N):
@@ -856,7 +955,7 @@ class App:
             for f in faces:
                 k, state, sp = self.make_stabilizer().single(self.model.predict(rgb, f))
                 view.append((f, k, state, sp))
-            self.frame, self.faces_view = rgb, view
+            self.frame, self.faces_view, self.motion, self.photo_mode = rgb, view, None, True
             self.current = (view[0][1], view[0][2], view[0][3]) if view else (-1, "none", None)
             if view:
                 self.session.add(view[0][3], 0, True, label=view[0][1])
@@ -901,6 +1000,8 @@ class App:
             d.ellipse((30, y0 + 6, 86, y0 + 62), fill=hex_rgb(COLORS[k]))
             d.text((106, y0), headline(k, state, sp), font=big, fill=hex_rgb(c["ink"]))
             d.text((106, y0 + 50), f"{ZH[k]} {sp[k]:.0%} · {CLASSES[k]}", font=mid, fill=hex_rgb(c["muted"]))
+            if self.settings.get("motion", True) and not self.photo_mode:
+                d.text((106, y0 + 80), self.motion_text()[:44], font=load_font(14), fill=hex_rgb(c["muted"]))
             bx = W - 420
             for i in range(N):
                 yy = y0 + 4 + (i % 4) * 26
@@ -1018,7 +1119,7 @@ class App:
 
     def open_settings(self):
         c = self.c
-        top = self.dialog("设置", 460, 600)
+        top = self.dialog("设置", 480, 680)
         tk.Label(top, text="设置", font=(FONT, 16, "bold"), fg=c["ink"], bg=c["bg"]).pack(anchor="w", padx=22, pady=(16, 0))
         tk.Label(top, text="识别、外观与耗电", font=(FONT, 9), fg=c["muted"], bg=c["bg"]).pack(anchor="w", padx=22)
         body = tk.Frame(top, bg=c["card"], padx=20, pady=12)
@@ -1045,17 +1146,19 @@ class App:
         row(f"省电（每秒最多 {ECO_FPS} 次）", lambda f: tk.Checkbutton(f, variable=vars_["eco"], bg=c["card"], activebackground=c["card"], selectcolor=c["card2"]))
         vars_["keep_awake"] = tk.BooleanVar(value=bool(self.settings.get("keep_awake", True)))
         row("识别时保持屏幕常亮", lambda f: tk.Checkbutton(f, variable=vars_["keep_awake"], bg=c["card"], activebackground=c["card"], selectcolor=c["card2"]))
-        tk.Label(body, text=f"模型：{self.cfg.get('name', '')}（极速，唯一）· 仅在本机运行", font=(FONT, 9), fg=c["muted"], bg=c["card"],
+        vars_["motion"] = tk.BooleanVar(value=bool(self.settings.get("motion", True)))
+        row("运动解释层（实验）", lambda f: tk.Checkbutton(f, variable=vars_["motion"], bg=c["card"], activebackground=c["card"], selectcolor=c["card2"]))
+        tk.Label(body, text=f"模型：{self.cfg.get('name', '')}（极速，唯一）· 仅在本机运行\n运动解释层：只在模型已处理的画面上计算光流，不增加模型；省电时随识别频率降低。不是微表情分类器，仅供参考。", font=(FONT, 9), fg=c["muted"], bg=c["card"],
                  anchor="w", wraplength=360, justify="left").pack(fill="x", pady=(10, 0))
         def save():
-            old_theme = self.settings.get("theme")
+            old_theme, old_motion = self.settings.get("theme"), self.settings.get("motion", True)
             self.settings.update(camera=int(vars_["camera"].get()), fps=int(vars_["fps"].get()), smooth=vars_["smooth"].get(),
                                  multi=bool(vars_["multi"].get()), eco=bool(vars_["eco"].get()),
-                                 keep_awake=bool(vars_["keep_awake"].get()),
+                                 keep_awake=bool(vars_["keep_awake"].get()), motion=bool(vars_["motion"].get()),
                                  theme={"跟随系统": "system", "浅色": "light", "深色": "dark"}[vars_["theme"].get()])
             self.save_settings()
             top.destroy()
-            if self.settings["theme"] != old_theme:
+            if self.settings["theme"] != old_theme or self.settings["motion"] != old_motion:
                 running = self.running
                 self.stop_camera()
                 self.build_ui()
@@ -1205,6 +1308,26 @@ def selftest(out):
         session.add(sad, .5, True, label=CLASSES.index("sadness"))
         assert [z for z, _ in session.top_shares()] == ["开心", "悲伤"]
         assert session.summary()["label_switches"] == 1 and "<html" in session.html_report() and len(session.payload()["classes"])==7
+        # 4.0 运动解释层: head motion compensated, local motion found, finite, cheap
+        res = {}
+        for kind in ["still", "head", "mouth", "brow"]:
+            mx = ML.MotionExplainer()
+            for f in range(8):
+                r = mx.update(ML.synthetic_patch(kind, f), f / 15.0)
+            assert r["ready"] and all(math.isfinite(v) and 0 <= v <= 1 for v in r["regions"]), kind
+            res[kind] = r
+        assert max(res["still"]["regions"]) < ML.MOVE and res["head"]["head_large"] and max(res["head"]["regions"]) < ML.MOVE
+        assert res["mouth"]["groups"][3] >= ML.MOVE > res["mouth"]["groups"][0] and res["brow"]["groups"][0] >= ML.MOVE > res["brow"]["groups"][3]
+        assert ML.is_micro(6, "stable", res["mouth"]) and ML.explain(6, "stable", res["mouth"]).startswith("微动")
+        img = np.zeros((480, 640, 3), np.uint8)
+        img[:] = (120, 130, 140)
+        patch = ML.sample_patch(img, (280, 200), (360, 205))
+        assert patch.shape == (64, 64) and np.isfinite(patch).all()
+        seq = [ML.synthetic_patch("mouth", f) for f in range(8)]
+        mx = ML.MotionExplainer(); t = time.perf_counter()
+        for f in range(60):
+            mx.update(seq[f % 8], f / 15.0)
+        lines.append(f"MOTION LAYER: PASS {(time.perf_counter()-t)/60*1000:.2f} ms/frame (synthetic patches) mouth={np.round(res['mouth']['groups'],2).tolist()} head={res['head']['head']:.1f}")
         lines.append("SELFTEST OK")
     except Exception:
         import traceback
@@ -1233,6 +1356,11 @@ def ui_smoke(folder):
     app.frame = frame
     app.faces_view = [((520, 200, 240, 300), k, state, sp)]
     app.current = (k, state, sp)
+    mx = ML.MotionExplainer()
+    for f in range(8):   # synthetic local mouth motion on a 平静 face -> 微动
+        app.motion = mx.update(ML.synthetic_patch("mouth", f), f / 15.0)
+    assert app.motion["ready"] and ML.is_micro(k, state, app.motion)
+    app.session.add(sp, 15.5, True, label=k, motion=app.motion, micro=True)
     app.render_result()
     for _ in range(20):
         app.animate_bars()
@@ -1241,6 +1369,10 @@ def ui_smoke(folder):
     app.draw_portrait()
     root.update()
     assert app.head.cget("text") == "平静", app.head.cget("text")
+    assert app.motion_basis.cget("text").startswith("微动"), app.motion_basis.cget("text")
+    assert app.chip.cget("text") == "微动"
+    assert app.motion_basis.winfo_rooty() >= app.stage.winfo_rooty() + app.stage.winfo_height(), "motion row must not cover the camera"
+    assert "motion_brow_l" in app.session.csv() and app.session.motion_summary()["micro"] == 1
     for width, height in [(900, 600), (1000, 700)]:
         root.geometry(f"{width}x{height}+20+20")
         root.update()
@@ -1263,6 +1395,7 @@ def ui_smoke(folder):
         app.settings["theme"] = "dark"
         app.build_ui()
         app.frame, app.faces_view, app.current = frame, [((520, 200, 240, 300), k, state, sp)], (k, state, sp)
+        app.motion = mx.result()
         app.render_result()
         app.redraw_stage()
         root.update()
