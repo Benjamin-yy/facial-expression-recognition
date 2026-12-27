@@ -161,7 +161,7 @@ class MotionExplainer {
             m != null && m.ready && !m.headLarge && k == 6 && !uncertain && (m.regions.maxOrNull() ?: 0.0) >= MOVE
 
         fun explain(k: Int, uncertain: Boolean, m: Result?): String {
-            if (m == null || !m.ready) return "运动解释：等待连续画面…"
+            if (m == null || !m.ready) return "运动解释（实验）：等待连续画面…"
             if (m.headLarge) return "判断依据（参考）：头部移动较大，局部运动暂不解释"
             if (k < 0 || uncertain) return "判断依据（参考）：模型得分偏低，暂不解释"
             val moved = (0 until 4).filter { m.groups[it] >= MOVE }

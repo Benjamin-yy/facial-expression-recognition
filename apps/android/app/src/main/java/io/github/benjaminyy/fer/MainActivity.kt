@@ -1026,7 +1026,10 @@ class MainActivity : AppCompatActivity() {
         // Camera as large as possible: everything except header, result bar and controls
         val chrome=(56+20+84+80+24+(if(motionEnabled)46 else 0))*density
         val maxH=max(200*density,height-chrome)
-        val previewHeight=if(wide) maxH else minOf(available*4f/3f,maxH)
+        // 4.0: on phones keep the camera dominant but leave room for the result card (incl. the motion row) above the fold
+        val fullChrome=(60+52+50+10+20+84+12+(if(motionEnabled)130 else 84))*density
+        val phoneH=minOf(maxH,max(height*.44f,height-fullChrome))
+        val previewHeight=if(wide) maxH else minOf(available*4f/3f,phoneH)
         findViewById<View>(R.id.previewCard).layoutParams.let { it.height=previewHeight.toInt();findViewById<View>(R.id.previewCard).layoutParams=it }
         portraitView.layoutParams=LinearLayout.LayoutParams(-1,(if(wide)230*density else minOf(280*density,available*.8f)).toInt())
     }

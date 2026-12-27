@@ -86,7 +86,7 @@ with sync_playwright() as p:
     assert rs['y']>=st['y']+st['height']-1,'result card must not cover the camera'
     assert page.locator('#timer').is_visible()
     basis=page.locator('#mbasis').inner_text();meta=page.locator('#meta').inner_text()
-    assert basis.startswith(('运动解释（实验）','判断依据（参考）','微动（实验）')),basis   # live path through the real camera loop
+    assert basis.startswith(('运动解释（实验）','判断依据（参考）','微动（实验）')) and len(basis)>8,basis   # live path through the real camera loop
     print('FAKE_CAMERA_MOTION', repr(basis), repr(meta), flush=True)
     page.screenshot(path=str(OUT/'web-camera-1440x960.png'))
     page.locator('#startBtn').click()

@@ -48,6 +48,12 @@ class ResponsiveLayoutTest {
             val pos=IntArray(2);val rpos=IntArray(2);preview.getLocationInWindow(pos);result.getLocationInWindow(rpos)
             assertTrue("Result bar must not cover the camera at "+w+"x"+h, rpos[1]>=pos[1]+preview.height)
             if(w<700) assertTrue("Camera too small at "+w+"x"+h+": "+preview.height, preview.height>=minOf(h*0.42f, w*1.3f))
+            // 4.0: the motion row sits inside the result card, below the camera, and is visible without scrolling on common phones
+            val motion=activity.findViewById<View>(R.id.motionBasis);val scroll=activity.findViewById<View>(R.id.contentScroll)
+            val mpos=IntArray(2);val spos=IntArray(2);motion.getLocationInWindow(mpos);scroll.getLocationInWindow(spos)
+            assertEquals(View.VISIBLE,activity.findViewById<View>(R.id.motionRow).visibility)
+            assertTrue("Motion row must not cover the camera", mpos[1]>=pos[1]+preview.height)
+            if(w<700&&h>=700) assertTrue("Motion row below the fold at "+w+"x"+h, mpos[1]+motion.height<=spos[1]+scroll.height)
             assertEquals(if(w>=700)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL,
                 activity.findViewById<LinearLayout>(R.id.contentColumns).orientation)
             activity.findViewById<View>(R.id.navInsights).performClick();layout();layout()

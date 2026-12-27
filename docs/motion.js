@@ -149,7 +149,7 @@ export class MotionExplainer {
 export const isMicro = (k, state, m) => !!(m && m.ready && !m.headLarge && k === 6 && state !== "uncertain" && Math.max(...m.regions) >= MOVE);
 
 export function explain(k, state, m) {
-  if (!m || !m.ready) return "运动解释：等待连续画面…";
+  if (!m || !m.ready) return "运动解释（实验）：等待连续画面…";
   if (m.headLarge) return "判断依据（参考）：头部移动较大，局部运动暂不解释";
   if (k < 0 || state === "uncertain") return "判断依据（参考）：模型得分偏低，暂不解释";
   const moved = [0, 1, 2, 3].filter((g) => m.groups[g] >= MOVE), names = (gs) => gs.map((g) => GROUP_ZH[g]).join("、");

@@ -316,15 +316,15 @@ class App:
         self.paint_segments()
 
         left = tk.Frame(r, bg=c["bg"])
-        left.grid(row=1, column=0, sticky="nsew", padx=(22, 12), pady=(0, 16))
+        left.grid(row=1, column=0, sticky="nsew", padx=(22, 12), pady=(0, 10))
         left.grid_columnconfigure(0, weight=1)
         left.grid_rowconfigure(0, weight=1)
         self.stage = tk.Canvas(left, bg=c["stage"], highlightthickness=0, bd=0)
         self.stage.grid(row=0, column=0, sticky="nsew")
         self.stage.bind("<Configure>", lambda e: self.redraw_stage())
 
-        card = RoundCard(left, c["bg"], c["card"], radius=18, pad=12, height=134 if self.settings.get("motion", True) else 96)
-        card.grid(row=1, column=0, sticky="ew", pady=(12, 0))
+        card = RoundCard(left, c["bg"], c["card"], radius=18, pad=12, height=150 if self.settings.get("motion", True) else 96)
+        card.grid(row=1, column=0, sticky="ew", pady=(10, 0))
         bar = card.body
         bar.grid_columnconfigure(1, weight=1)
         self.dot = tk.Canvas(bar, width=52, height=52, bg=c["card"], highlightthickness=0)
@@ -352,7 +352,7 @@ class App:
         self.motion_bars.bind("<Configure>", lambda e: self.draw_motion())
 
         tools = tk.Frame(left, bg=c["bg"])
-        tools.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+        tools.grid(row=2, column=0, sticky="ew", pady=(8, 0))
         self.btn_start = self.button(tools, "开启摄像头", self.toggle_camera, "primary")
         self.btn_switch = self.button(tools, "切换镜头", self.switch_camera)
         self.btn_photo = self.button(tools, "选择照片", self.open_image)
@@ -364,7 +364,7 @@ class App:
             tools.grid_columnconfigure(i, weight=1)
         self.toolbar = tools
         self.status = tk.Label(left, text="", font=(FONT, 9), fg=c["muted"], bg=c["bg"], anchor="w")
-        self.status.grid(row=3, column=0, sticky="ew", pady=(8, 0), padx=4)
+        self.status.grid(row=3, column=0, sticky="ew", pady=(6, 0), padx=4)
 
         right = tk.Frame(r, bg=c["bg"], width=330)
         right.grid(row=1, column=1, sticky="nsew", padx=(0, 22), pady=(0, 16))
@@ -406,7 +406,7 @@ class App:
         self.rows = []
         for i in range(N):
             row = tk.Frame(live, bg=c["card"])
-            row.pack(fill="x", pady=5)
+            row.pack(fill="x", pady=4)
             sw = tk.Canvas(row, width=10, height=10, bg=c["card"], highlightthickness=0)
             sw.create_oval(1, 1, 9, 9, fill=COLORS[i], outline="")
             sw.pack(side="left", padx=(0, 6))
@@ -426,10 +426,10 @@ class App:
         self.session_badge.pack(anchor="w",pady=(12,0))
         self.motion_map = None
         if self.settings.get("motion", True):
-            mh = tk.Frame(live, bg=c["card"]); mh.pack(fill="x", pady=(12, 0))
+            mh = tk.Frame(live, bg=c["card"]); mh.pack(fill="x", pady=(8, 0))
             tk.Label(mh, text="局部运动 · 12 区", font=(FONT, 11, "bold"), fg=c["ink"], bg=c["card"]).pack(side="left")
             tk.Label(mh, text="实验", font=(FONT, 8), fg=c["muted"], bg=c["card2"], padx=8, pady=1).pack(side="right")
-            self.motion_map = tk.Canvas(live, height=150, bg=c["card"], highlightthickness=0)
+            self.motion_map = tk.Canvas(live, height=124, bg=c["card"], highlightthickness=0)
             self.motion_map.pack(fill="x", pady=(4, 0))
             self.motion_map.bind("<Configure>", lambda e: self.draw_motion_map())
         tk.Label(timeline, text="实时情绪时间轴", font=(FONT, 12, "bold"), fg=c["ink"], bg=c["card"]).pack(anchor="w")
@@ -1380,6 +1380,7 @@ def ui_smoke(folder):
         root.update()
         for b in app.tool_buttons:
             assert b.winfo_x() + b.winfo_width() <= app.toolbar.winfo_width() + 1
+        print(f"UI {width}x{height}: stage {app.stage.winfo_height()} px, result card bottom {app.motion_basis.winfo_rooty()+app.motion_basis.winfo_height()-app.root.winfo_rooty()}", flush=True)
         assert app.stage.winfo_height() > height * 0.45, "camera view must stay large"
     app.composed_image().save(folder / "synthetic-snapshot.png")
     app.portrait_image().save(folder / "synthetic-portrait.png")

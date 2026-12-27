@@ -211,7 +211,7 @@ def is_micro(k, state, m):
 def explain(k, state, m):
     """Rule-based '判断依据' line (reference only)."""
     if m is None or not m["ready"]:
-        return "运动解释：等待连续画面…"
+        return "运动解释（实验）：等待连续画面…"
     if m["head_large"]:
         return "判断依据（参考）：头部移动较大，局部运动暂不解释"
     if k < 0 or state == "uncertain":
